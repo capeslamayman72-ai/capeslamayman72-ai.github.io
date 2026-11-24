@@ -3600,6 +3600,7 @@
       '<button class="btn sm pri" data-cnew="expense">− مصروف</button>' +
       '<button class="btn sm" data-cnew="income">+ إيراد تاني</button>' +
       '<button class="btn sm" data-cnew="withdraw">⇣ سحب المالك</button>' +
+      '<button class="btn sm" id="cWdr">📤 كشف السحوبات</button>' +
       '<button class="btn sm" data-cnew="deposit">⇡ إيداع</button>' +
       '<button class="btn sm acc" id="cCount">⚖ جرد الخزنة</button>' +
       '<button class="btn sm ok" id="cSettle">🧾 تصفية الفترة</button>' +
@@ -3747,6 +3748,7 @@
     host.querySelector('#cCount').onclick = countCash;
     host.querySelector('#cSettle').onclick = settlePeriod;
     host.querySelector('#cFresh').onclick = freshStart;
+    host.querySelector('#cWdr').onclick = function () { withdrawSheet(); };
     host.querySelector('#sF').onchange = function () { if (this.value) { stmtFrom = this.value; if (!stmtTo || stmtTo < this.value) stmtTo = sT < this.value ? this.value : sT; render(); } };
     host.querySelector('#sT').onchange = function () { if (this.value) { stmtTo = this.value; if (!stmtFrom || stmtFrom > this.value) stmtFrom = sF > this.value ? this.value : sF; render(); } };
     host.querySelectorAll('[data-sq]').forEach(function (b) {
@@ -3819,6 +3821,78 @@
       UI.downloadCSV('كشف-الخزنة-' + day.slice(0, 7) + '.csv', rows);
       AMB.toast('تم التصدير', 'ok');
     };
+  }
+
+  /* كشف سحوبات المالك لفترة — كل سحب (يدوي أو من التصفية) بتاريخه ومبلغه وملاحظته، والإجمالي */
+  function withdrawSheet() {
+    var t = AMB.today();
+    var op = M.cashOpening();
+    var from = t.slice(0, 8) + '01', to = t;
+    var m = UI.modal({ title: '📤 كشف سحوبات المالك', size: 'wide', body: '',
+      buttons: [
+        { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
+        { text: '⤓ Excel', keepOpen: true, onClick: function () {
+            var L = list();
+            var rows = [['كشف سحوبات المالك'], ['من', from, 'إلى', to], [], ['التاريخ', 'البيان', 'الملاحظة', 'المبلغ']];
+            L.forEach(function (c) { rows.push([c.date, c.category || 'سحب المالك', c.note || '', Number(c.amount) || 0]); });
+            rows.push([], ['الإجمالي', '', '', total(L)], ['عدد السحوبات', L.length]);
+            UI.downloadCSV('سحوبات-المالك_' + from + '_' + to + '.csv', rows);
+            AMB.toast('تم التصدير', 'ok');
+            return false;
+          } },
+        { spacer: true }, { text: 'إغلاق' }
+      ] });
+    function list() {
+      return S.all('cash').filter(function (c) { return c.type === 'withdraw' && c.date && c.date >= from && c.date <= to && Number(c.amount) > 0; })
+        .sort(function (a, b) { return a.date === b.date ? (a._ts || 0) - (b._ts || 0) : a.date.localeCompare(b.date); });
+    }
+    function total(L) { return L.reduce(function (a, c) { return a + (Number(c.amount) || 0); }, 0); }
+    function draw() {
+      var L = list(), T = total(L);
+      var h = '<div class="print-head"><h2>' + esc(S.settings().company) + ' — كشف سحوبات المالك</h2>' +
+        '<p>من ' + esc(AMB.fmtDay(from)) + ' إلى ' + esc(AMB.fmtDay(to)) + '</p></div>' +
+        '<div class="filters no-print">' +
+          '<label>من</label><input type="date" id="wF" value="' + from + '">' +
+          '<label>إلى</label><input type="date" id="wT" value="' + to + '">' +
+          '<button class="btn sm" data-wq="m">الشهر ده</button>' +
+          '<button class="btn sm" data-wq="pm">الشهر اللي فات</button>' +
+          '<button class="btn sm" data-wq="y">السنة</button>' +
+          (op ? '<button class="btn sm" data-wq="op">من بداية الخزنة</button>' : '') +
+        '</div>' +
+        '<div class="grid g2" style="margin-bottom:12px">' +
+          stat('⇣ إجمالي السحوبات', fmoney(T), AMB.fmtDayShort(from) + ' — ' + AMB.fmtDayShort(to), '#c1121f') +
+          stat('عدد السحوبات', L.length, '', '#7b61ff') + '</div>';
+      if (!L.length) {
+        h += '<div class="note">مفيش سحوبات في الفترة دي.</div>';
+      } else {
+        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>الملاحظة</th><th>المبلغ</th></tr></thead><tbody>' +
+          L.map(function (c, i) {
+            return '<tr data-wid="' + c._id + '" style="cursor:pointer"><td class="num">' + (i + 1) + '</td>' +
+              '<td class="nowrap">' + esc(AMB.fmtDay(c.date)) + '</td>' +
+              '<td>' + esc(c.category || 'سحب المالك') + '</td>' +
+              '<td class="small">' + esc(c.note || '—') + '</td>' +
+              '<td class="num nowrap"><strong>' + esc(fmoney(c.amount)) + '</strong></td></tr>';
+          }).join('') +
+          '</tbody><tfoot><tr><td colspan="4"><strong>الإجمالي</strong></td><td class="num nowrap"><strong>' + esc(fmoney(T)) + '</strong></td></tr></tfoot></table></div>';
+      }
+      m.setBody(h);
+      m.body.querySelector('#wF').onchange = function () { if (this.value) { from = this.value; if (to < from) to = from; draw(); } };
+      m.body.querySelector('#wT').onchange = function () { if (this.value) { to = this.value; if (from > to) from = to; draw(); } };
+      m.body.querySelectorAll('[data-wq]').forEach(function (b) {
+        b.onclick = function () {
+          var q = b.dataset.wq, d = new Date();
+          if (q === 'm') { from = t.slice(0, 8) + '01'; to = t; }
+          else if (q === 'pm') { from = AMB.toISODay(new Date(d.getFullYear(), d.getMonth() - 1, 1)); to = AMB.toISODay(new Date(d.getFullYear(), d.getMonth(), 0)); }
+          else if (q === 'y') { from = t.slice(0, 4) + '-01-01'; to = t; }
+          else if (q === 'op' && op) { from = op.date; to = t; }
+          draw();
+        };
+      });
+      m.body.querySelectorAll('[data-wid]').forEach(function (tr) {
+        tr.onclick = function () { m.close(); editCash(tr.dataset.wid); };
+      });
+    }
+    draw();
   }
 
   /* حركة يدوية: مصروف، إيراد تاني، سحب المالك، إيداع (والجرد بيتفتح هنا عشان يتمسح بس) */
@@ -4200,9 +4274,101 @@
      5) السيارات
      ============================================================ */
 
+  /* فترة البحث في شاشة السيارات — الافتراضي الشهر ده */
+  var vehFrom = null, vehTo = null;
+
+  /* مهام سيارة في فترة: العدد، حسب الملعب واللعبة، والجدول — بطباعة وتصدير */
+  function vehicleJobs(vehicleId, from, to) {
+    var v = S.byId('vehicles', vehicleId);
+    if (!v) return;
+    var all = M.assignmentsBetween(from, to).filter(function (a) { return a.vehicleId === vehicleId; });
+    var jobs = all.filter(function (a) { return a.status !== 'ملغاة'; });
+    var cancelled = all.length - jobs.length;
+    var nDone = jobs.filter(function (j) { return j.status === 'منتهية'; }).length;
+    var byVenue = {}, bySport = {};
+    jobs.forEach(function (j) {
+      byVenue[j.venueId] = (byVenue[j.venueId] || 0) + 1;
+      var sd = sportDef(j.sport), k = sd ? sd.icon + ' ' + sd.label : 'غير محدد';
+      bySport[k] = (bySport[k] || 0) + 1;
+    });
+    var period = AMB.fmtDay(from) + ' — ' + AMB.fmtDay(to);
+    var dayFmt = from.slice(0, 4) === to.slice(0, 4) ? AMB.fmtDayShort : AMB.fmtDay;
+    function tags(map, name) {
+      var ks = Object.keys(map).sort(function (a, b) { return map[b] - map[a]; });
+      return ks.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">' +
+        ks.map(function (k) { return '<span class="tag info">' + esc(name(k)) + ' × ' + map[k] + '</span>'; }).join('') + '</div>' : '';
+    }
+
+    var h = '<div class="print-head"><h2>' + esc(S.settings().company) + '</h2>' +
+            '<p>مهام سيارة ' + esc(v.name) + ' — ' + esc(period) + '</p></div>';
+    h += '<div class="grid g4" style="margin-bottom:14px">' +
+      stat('🚑 عدد المباريات', jobs.length, cancelled ? 'غير ' + cancelled + ' اتلغت' : 'خلال الفترة', '#1d75d8') +
+      stat('انتهت', nDone, '', '#17864a') +
+      stat('مجدولة / جارية', jobs.length - nDone, 'لسه ما انتهتش', '#a86300') +
+      stat('اللوحة', v.plate || '—', [v.model, v.year].filter(Boolean).join(' '), '#7b61ff') +
+      '</div>';
+    if (jobs.length) {
+      h += '<div class="small muted" style="margin-bottom:6px">حسب الملعب</div>' + tags(byVenue, function (k) { return M.venueName(k); }) +
+           '<div class="small muted" style="margin-bottom:6px">حسب اللعبة</div>' + tags(bySport, function (k) { return k; });
+    }
+    if (!all.length) {
+      h += '<div class="note">مفيش مهام للسيارة دي في الفترة دي.</div>';
+    } else {
+      h += '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+        '<th>#</th><th>اليوم</th><th>الوقت</th><th>الملعب</th><th>اللعبة</th><th>الطاقم</th><th>الحالة</th></tr></thead><tbody>';
+      var n = 0;
+      all.forEach(function (j) {
+        var off = j.status === 'ملغاة', sd = sportDef(j.sport);
+        h += '<tr data-job="' + j._id + '" style="cursor:pointer' + (off ? ';opacity:.55' : '') + '">' +
+          '<td class="num">' + (off ? '—' : ++n) + '</td>' +
+          '<td class="nowrap">' + esc(dayFmt(j.date)) + '</td>' +
+          '<td class="num nowrap">' + esc(AMB.fmtTime(j.time)) + '</td>' +
+          '<td>' + esc(M.venueName(j.venueId)) + '</td>' +
+          '<td class="nowrap">' + (sd ? esc(sd.icon + ' ' + sd.label) : '—') + '</td>' +
+          '<td class="small">' + esc((j.crew || []).map(function (s) { return M.staffName(s); }).join('، ') || '—') + '</td>' +
+          '<td>' + statusTag(j.status) + '</td></tr>';
+      });
+      h += '</tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td colspan="7">إجمالي ' + jobs.length + ' مباراة' +
+        (cancelled ? ' — الملغاة (' + cancelled + ') مش محسوبة' : '') + '</td></tr></tfoot></table></div>';
+    }
+
+    var m = UI.modal({
+      title: '🚑 مهام ' + v.name + ' — ' + period, size: 'wide', body: h,
+      buttons: [
+        { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
+        { text: '⤓ تصدير', keepOpen: true, onClick: function () {
+            var rows = [['السيارة', v.name, 'اللوحة', v.plate || ''], ['من', from, 'إلى', to], ['عدد المباريات', jobs.length], [],
+                        ['التاريخ', 'الوقت', 'الملعب', 'اللعبة', 'الطاقم', 'الحالة']];
+            all.forEach(function (j) {
+              var sd = sportDef(j.sport);
+              rows.push([j.date, j.time, M.venueName(j.venueId), sd ? sd.label : '',
+                         (j.crew || []).map(function (s) { return M.staffName(s); }).join('، '), j.status || 'مجدولة']);
+            });
+            UI.downloadCSV('مهام-' + v.name + '_' + from + '_' + to + '.csv', rows);
+            AMB.toast('تم التصدير', 'ok');
+            return false;
+          } },
+        { spacer: true }, { text: 'إغلاق' }
+      ]
+    });
+    m.body.querySelectorAll('[data-job]').forEach(function (tr) {
+      tr.onclick = function () { m.close(); jobDetail(tr.dataset.job); };
+    });
+  }
+
   function viewFleet(host) {
     var vehicles = S.all('vehicles');
-    var h = '<div class="filters no-print"><span class="spacer"></span>' +
+    var t0 = AMB.today();
+    var vF = vehFrom || t0.slice(0, 8) + '01', vT = vehTo || t0;
+    var inPeriod = M.assignmentsBetween(vF, vT).filter(function (a) { return a.status !== 'ملغاة'; });
+    function cnt(id) { return inPeriod.filter(function (a) { return a.vehicleId === id; }).length; }
+    var h = '<div class="filters no-print">' +
+            '<label>🔍 مهام السيارات من</label><input type="date" id="vF" value="' + vF + '">' +
+            '<label>إلى</label><input type="date" id="vT" value="' + vT + '">' +
+            '<button class="btn sm" data-vq="m">الشهر ده</button>' +
+            '<button class="btn sm" data-vq="pm">الشهر اللي فات</button>' +
+            '<button class="btn sm" data-vq="y">السنة</button>' +
+            '<span class="spacer"></span>' +
             '<button class="btn pri sm" id="addVeh">+ سيارة جديدة</button></div>';
 
     if (!vehicles.length) {
@@ -4222,6 +4388,8 @@
 
         h += '<div class="card" style="margin:0"><div class="card-h" style="border-inline-start:5px solid ' + esc(v.color || '#888') + '">' +
           '<h3>' + esc(v.name) + '</h3><span class="spacer"></span>' + vehTag(v.status) + '</div><div class="card-b">' +
+          '<div class="kv"><span class="k">مباريات الفترة</span><span class="v"><strong>' + cnt(v._id) + '</strong> ' +
+            '<span class="muted small">(' + esc(AMB.fmtDayShort(vF)) + ' — ' + esc(AMB.fmtDayShort(vT)) + ')</span></span></div>' +
           '<div class="kv"><span class="k">رقم اللوحة</span><span class="v mono">' + esc(v.plate || '—') + '</span></div>' +
           '<div class="kv"><span class="k">الموديل</span><span class="v">' + esc([v.model, v.year].filter(Boolean).join(' ') || '—') + '</span></div>' +
           '<div class="kv"><span class="k">العداد</span><span class="v mono">' + (odo ? num(odo, 0) + ' كم' : '—') + '</span></div>' +
@@ -4231,6 +4399,7 @@
           (due.length ? '<div class="note ' + (due.some(function (d) { return d.overdue; }) ? 'bad' : 'warn') + '" style="margin:10px 0 0">⚙ ' + due.length + ' صيانة مستحقة</div>' : '') +
           (openNotes ? '<div class="note" style="margin:10px 0 0">📝 ' + openNotes + ' ملاحظة مفتوحة</div>' : '') +
           '<div class="btn-row" style="margin-top:12px">' +
+            '<button class="btn sm pri" data-vjobs="' + v._id + '">📋 مهام الفترة</button>' +
             '<button class="btn sm" data-veh="' + v._id + '">✎ تعديل</button>' +
             '<button class="btn sm" data-vfuel="' + v._id + '">⛽ تفويل</button>' +
             '<button class="btn sm" data-vmaint="' + v._id + '">⚙ صيانة</button>' +
@@ -4249,6 +4418,20 @@
     host.querySelectorAll('[data-vfuel]').forEach(function (b) { b.onclick = function () { editFuel(null, b.dataset.vfuel); }; });
     host.querySelectorAll('[data-vmaint]').forEach(function (b) { b.onclick = function () { editMaint(null, b.dataset.vmaint); }; });
     host.querySelectorAll('[data-vnotes]').forEach(function (b) { b.onclick = function () { vehicleNotes(b.dataset.vnotes); }; });
+    host.querySelectorAll('[data-vjobs]').forEach(function (b) { b.onclick = function () { vehicleJobs(b.dataset.vjobs, vF, vT); }; });
+    host.querySelector('#vF').onchange = function () { if (this.value) { vehFrom = this.value; if (vT < this.value) vehTo = this.value; render(); } };
+    host.querySelector('#vT').onchange = function () { if (this.value) { vehTo = this.value; if (vF > this.value) vehFrom = this.value; render(); } };
+    host.querySelectorAll('[data-vq]').forEach(function (b) {
+      b.onclick = function () {
+        var q = b.dataset.vq, d = new Date();
+        if (q === 'm') { vehFrom = null; vehTo = null; }
+        else if (q === 'pm') {
+          vehFrom = AMB.toISODay(new Date(d.getFullYear(), d.getMonth() - 1, 1));
+          vehTo = AMB.toISODay(new Date(d.getFullYear(), d.getMonth(), 0));
+        } else if (q === 'y') { vehFrom = t0.slice(0, 4) + '-01-01'; vehTo = t0; }
+        render();
+      };
+    });
   }
 
   /* ---------- ملاحظات السيارة ---------- */
