@@ -250,7 +250,7 @@
     var from = AMB.toISODay(b) > st.approveFrom ? AMB.toISODay(b) : st.approveFrom;
     var days = {};
     S.all('assignments').forEach(function (a) {
-      if (a.status !== 'ملغاة' && a.date >= from && a.date <= yIso) days[a.date] = (days[a.date] || 0) + 1;
+      if (a.status !== 'ملغاة' && !a.legacy && a.date >= from && a.date <= yIso) days[a.date] = (days[a.date] || 0) + 1;
     });
     return Object.keys(days).sort().filter(function (d) { return !dayApproval(d); })
       .map(function (d) { return { date: d, n: days[d] }; });
@@ -995,7 +995,8 @@
       h += '<button class="btn sm" id="impSched">⤒ استيراد جدول</button>' +
            '<button class="btn sm" id="expSched">⤓ تصدير</button>';
     }
-    h += '<button class="btn pri sm" id="addJob">+ مهمة جديدة</button></div>';
+    h += '<button class="btn sm" id="addOld" title="مباراة فاتت ما اتسجلتش ولسه ما اتحصّلتش">🕘 مباراة قديمة</button>' +
+      '<button class="btn pri sm" id="addJob">+ مهمة جديدة</button></div>';
 
     if (searching) {
       var periodLabel = { past: 'فاتت', upcoming: 'لسه جاية' }[schedF.period] || '';
@@ -1056,6 +1057,7 @@
     var mList = host.querySelector('#mList');
     if (mList) mList.onclick = function () { schedMode = 'list'; render(); };
     host.querySelector('#addJob').onclick = function () { editAssignment(null, AMB.today()); };
+    host.querySelector('#addOld').onclick = function () { editAssignment(null, '', { legacy: true }); };
     var expSched = host.querySelector('#expSched');
     if (expSched) expSched.onclick = function () { exportSchedule(y, mo); };
     var impSched = host.querySelector('#impSched');
@@ -1530,7 +1532,8 @@
     if (withAmount && paidAmount(j) && paidAmount(j) !== (Number(j.fee) || 0)) {
       txt += ' (' + fnum(paidAmount(j), 0) + ' من ' + fnum(j.fee, 0) + ')';
     }
-    return '<span class="tag ' + cls + ' dot">' + esc(txt) + '</span>';
+    return (j.legacy ? '<span class="tag" title="مباراة قديمة اتسجلت استثناء">🕘 قديمة</span> ' : '') +
+      '<span class="tag ' + cls + ' dot">' + esc(txt) + '</span>';
   }
 
   /* المباريات اللي بتتحسب في الفلوس — الملغاة و اللي مبلغها صفر مالهاش لازمة */
@@ -1888,6 +1891,10 @@
       date: defaultDate || AMB.today(), time: '', duration: 120,
       venueId: '', vehicleId: '', crew: [], fee: '', status: 'مجدولة', notes: '', sport: '', scope: 'internal'
     };
+    /* مباراة قديمة ما اتسجلتش وقتها ولسه ما اتحصّلتش — استثناء: تاريخها بتختاره، خلصت،
+       ومكافآتها مش بتتخصم من الخزنة. فلوسها بتدخل الخزنة يوم ما تتحصّل بس. */
+    var legacy = !!(id ? rec.legacy : preset && preset.legacy);
+    if (!id && legacy) { rec.legacy = true; rec.date = ''; rec.status = 'منتهية'; }
     if (!id && preset) {
       if (preset.time) rec.time = preset.time;
       if (preset.venueId) {
@@ -1911,6 +1918,9 @@
 
     /* النموذج مقسوم لأقسام ملونة بالترتيب اللي الشغل بيمشي بيه */
     var body =
+      (legacy ? '<div class="note warn" style="margin-bottom:12px">🕘 <strong>مباراة قديمة — استثناء.</strong> ' +
+        'اختار تاريخها الحقيقي. مش بتقفل ولا بتفتح اعتماد اليوم بتاعها، ومكافآت الطاقم ومصاريفها <strong>مش بتتخصم من الخزنة</strong> ' +
+        '(معتبرة اتصرفت قبل كده). فلوسها هتظهر في «لم تُحصّل»، ولما تتحصّل بتدخل الخزنة يوم التحصيل.</div>' : '') +
       fsec(1, '#1d75d8', '📅 الموعد والمكان',
         '<div class="row">' +
           F({ key: 'date', label: 'التاريخ', type: 'date', value: rec.date, req: true }) +
@@ -1934,11 +1944,11 @@
           '</div>' +
         '</div>') +
       fsec(2, '#7b61ff', '🚑 السيارة والطاقم',
-        F({ key: 'vehicleId', label: 'السيارة', type: 'select', value: rec.vehicleId, req: !id,
+        F({ key: 'vehicleId', label: 'السيارة', type: 'select', value: rec.vehicleId, req: !id && !legacy,
             options: [{ value: '', text: '— لم تُسند بعد —' }].concat(vehicles.map(function (v) {
               return { value: v._id, text: v.name + (v.status !== 'متاح' ? ' (' + v.status + ')' : '') };
             })) }) +
-        F({ key: 'crew', label: 'الطاقم المكلَّف', type: 'checks', value: rec.crew || [], req: !id,
+        F({ key: 'crew', label: 'الطاقم المكلَّف', type: 'checks', value: rec.crew || [], req: !id && !legacy,
             options: staff.slice().sort(byRoleThenName).map(function (s) {
               return { value: s._id, text: s.name, group: (ROLE_IC[s.role] || '👤') + ' ' + (s.role || 'بدون درجة') };
             }) }) +
@@ -1974,7 +1984,7 @@
     btns.push({ spacer: true });
     btns.push({ text: 'إغلاق' });
 
-    var m = UI.modal({ title: id ? 'تعديل مهمة' : 'مهمة جديدة', body: body, buttons: btns });
+    var m = UI.modal({ title: (legacy ? '🕘 ' : '') + (id ? 'تعديل مهمة' : legacy ? 'مباراة قديمة (استثناء)' : 'مهمة جديدة'), body: body, buttons: btns });
 
     /* نطاق المهمة (تبعي/برة) — زرار تبديل بسيط، مش جوه نظام F()/readForm العادي
        عشان مش حقل نصي أو select، هو حالتين بس بشكل مرئي واضح. */
@@ -2104,6 +2114,7 @@
       d.fee = d.fee === '' || d.fee == null ? 0 : Number(d.fee);
       d.duration = Number(d.duration) || 120;
       d.scope = scope;
+      if (legacy) d.legacy = true;
       /* بيتحسب حتى والقفل شغّال — اللي مكتوب بيفضل، والجديد في الطاقم بياخد الافتراضي */
       if (acct) {
         d.payCrew = crewPays();
@@ -2155,8 +2166,10 @@
       need('venueId', 'الملعب', !d.venueId);
       if (!id) {
         need('sport', 'اللعبة', !d.sport);
-        need('vehicleId', 'السيارة', !d.vehicleId);
-        need('crew', 'الطاقم', !(d.crew || []).length);
+        /* القديمة ممكن ما نعرفش سيارتها ولا طاقمها */
+        if (!legacy) need('vehicleId', 'السيارة', !d.vehicleId);
+        if (!legacy) need('crew', 'الطاقم', !(d.crew || []).length);
+        if (legacy && d.date && d.date > AMB.today()) out.push({ key: 'date', label: 'تاريخ قديم (مش بعد النهارده)' });
         need('fee', 'مبلغ المباراة', feeInp.value.trim() === '');
         /* مكافأة كل فرد لازم تكون مكتوبة (صفر مقبول لو اتكتب بالإيد) */
         var emptyPay = Array.prototype.some.call(acct.querySelectorAll('[data-pay]'), function (i) { return i.value.trim() === ''; });
@@ -3439,7 +3452,9 @@
     var h = '<div class="filters no-print"><label>النادي</label><select id="duV"><option value="">كل الأندية</option>' +
       Object.keys(venues).map(function (k) {
         return '<option value="' + esc(k) + '"' + (k === dueVenue ? ' selected' : '') + '>' + esc(M.venueName(k)) + '</option>';
-      }).join('') + '</select><span class="spacer"></span><button class="btn sm" id="duPrint">🖨 طباعة</button></div>';
+      }).join('') + '</select><span class="spacer"></span>' +
+      '<button class="btn sm" id="duOld">🕘 إضافة مباراة قديمة</button>' +
+      '<button class="btn sm" id="duPrint">🖨 طباعة</button></div>';
 
     h += '<div class="print-head"><h2>مباريات لم تُحصّل — ' + esc(AMB.fmtDay(t)) + '</h2></div>';
     h += '<div class="grid g3" style="margin-bottom:14px">' +
@@ -3454,6 +3469,7 @@
       host.innerHTML = h;
       host.querySelector('#duV').onchange = function () { dueVenue = this.value; render(); };
       host.querySelector('#duPrint').onclick = function () { window.print(); };
+      host.querySelector('#duOld').onclick = function () { editAssignment(null, '', { legacy: true }); };
       return;
     }
 
@@ -3497,6 +3513,7 @@
     host.innerHTML = h;
     host.querySelector('#duV').onchange = function () { dueVenue = this.value; render(); };
     host.querySelector('#duPrint').onclick = function () { window.print(); };
+    host.querySelector('#duOld').onclick = function () { editAssignment(null, '', { legacy: true }); };
     host.querySelectorAll('[data-one]').forEach(function (b) {
       b.onclick = function () { collectNow([S.byId('assignments', b.dataset.one)], b.dataset.m); };
     });

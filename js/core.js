@@ -570,7 +570,9 @@
           if (k.charAt(0) === '_' || AUDIT_SKIP_KEYS[k] || pv(k) === nv(k)) return;
           if (LOCK_PAY_KEYS[k]) pay = true; else other = true;
         });
-        if (other) days.push(pv('date'), nv('date'));
+        /* المباراة القديمة (استثناء) بتتضاف وتتعدّل في يومها حتى لو اليوم معتمد — التحصيل بس هو اللي بيتقفل */
+        var legacy = (next && next.legacy) || pv('legacy');
+        if (other && !legacy) days.push(pv('date'), nv('date'));
         if (pay) {
           if (pv('payStatus') === 'محصّل') days.push(pv('payDate') || pv('date'));
           if (nv('payStatus') === 'محصّل') days.push(nv('payDate') || nv('date'));
@@ -2260,6 +2262,8 @@
           add(a.payDate || a.date, Model.paidOf(a), 'in', 'match',
               'تحصيل مباراة ' + vn + (a.payMethod && a.payMethod !== 'كاش' ? ' (' + a.payMethod + ')' : ''), 'assignments', a._id);
         }
+        /* المباراة القديمة (استثناء): مكافآتها ومصاريفها اتصرفت قبل السيستم — مش بتتخصم من الخزنة */
+        if (a.legacy) return;
         add(a.date, a.payExtra, 'out', 'extra',
             'مصاريف مباراة ' + vn + (a.payExtraNote ? ' — ' + a.payExtraNote : ''), 'assignments', a._id);
         /* مكافآت الطاقم بتتصرف يوم المباراة نفسها — مفيش صرف أسبوعي */
