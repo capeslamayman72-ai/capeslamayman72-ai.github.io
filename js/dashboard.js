@@ -48,8 +48,8 @@
   var PAY_STATUS = [PAY.NONE, PAY.DRIVER, PAY.IN, PAY.LATER];
   var PAY_METHODS = ['كاش', 'تحويل بنكي', 'انستاباي / محفظة', 'شيك'];
   var VEH_STATUS = ['متاح', 'في مهمة', 'صيانة', 'متوقف'];
-  var ROLES = ['سائق', 'مسعف', 'مسعف أول', 'طبيب', 'فني', 'إدارة'];
-  var ROLE_IC = { 'سائق': '🚗', 'مسعف': '🩺', 'مسعف أول': '⭐', 'طبيب': '👨‍⚕️', 'فني': '🔧', 'إدارة': '💼' };
+  var ROLES = ['سائق', 'مسعف', 'مسعف أول', 'طبيب', 'ممرض', 'إدارة'];
+  var ROLE_IC = { 'سائق': '🚗', 'مسعف': '🩺', 'مسعف أول': '⭐', 'طبيب': '👨‍⚕️', 'ممرض': '💉', 'إدارة': '💼' };
   var MAINT_TYPES = ['غسيل وتنظيف', 'زيت وفلاتر', 'صيانة دورية', 'إطارات', 'فرامل', 'كهرباء',
                      'تبريد وتكييف', 'تعقيم وتطهير', 'أجهزة طبية', 'عطل طارئ', 'رخصة / فحص', 'أخرى'];
 
@@ -298,7 +298,34 @@
     };
   }
 
+  /* الدرجة «فني» اتغيّر اسمها لـ «ممرض» — بنحوّل الأفراد القدام ومكافآت الدرجة في الإعدادات.
+     العملية بتتعمل مرة وبعدها ما بتلاقيش حاجة تعملها. الإعدادات بس بعد ما توصل من السحابة. */
+  var OLD_ROLE = 'فني', NEW_ROLE = 'ممرض';
+  function migrateRoles() {
+    S.all('staff').forEach(function (s) {
+      if (s.role === OLD_ROLE) S.patch('staff', s._id, { role: NEW_ROLE });
+    });
+    if (AMB.Sync.config() && !AMB.Sync.settingsReady) return;
+    var st = S.settings(), ch = false;
+    function moveKey(obj) {
+      if (!obj || obj[OLD_ROLE] == null) return obj;
+      var o = Object.assign({}, obj);
+      if (o[NEW_ROLE] == null) o[NEW_ROLE] = o[OLD_ROLE];
+      delete o[OLD_ROLE]; ch = true;
+      return o;
+    }
+    var dr = moveKey(st.defaultRates);
+    var sr = st.sportRates ? Object.assign({}, st.sportRates) : null;
+    if (sr) Object.keys(sr).forEach(function (k) { sr[k] = moveKey(sr[k]); });
+    if (ch) {
+      var n = Object.assign({}, st, { defaultRates: dr });
+      if (sr) n.sportRates = sr;
+      S.saveSettings(n);
+    }
+  }
+
   function updateBadges() {
+    try { migrateRoles(); } catch (e) { console.warn('migrateRoles', e); }
     var due = M.dueMaintenance().length +
               S.all('incidents').filter(function (r) { return r.status !== 'تم الحل'; }).length;
     var b1 = document.getElementById('badgeMaint');
@@ -2624,7 +2651,7 @@
         return iso >= defFrom && iso <= defTo && !M.countsAttendance(r.staffId);
       }).length;
       if (hidden) {
-        h += '<div class="note">مخفي <strong>' + hidden + ' حركة</strong> للسواقين والفنيين — دي حركات سيارة مش حضور. ' +
+        h += '<div class="note">مخفي <strong>' + hidden + ' حركة</strong> للسواقين والممرضين — دي حركات سيارة مش حضور. ' +
              'غيّر «يشمل» لـ«الكل» لو عايز تشوفها.</div>';
       }
     }
@@ -5622,7 +5649,7 @@
       attHint.textContent = attBox.checked
         ? 'حركاته هتظهر في شاشة الحضور وهيتحسبله تأخير في تقرير الانضباط.'
         : 'حركاته هتتسجّل كحركة سيارة للتتبع — لكن مش هيتحسبله حضور ولا تأخير. ' +
-          'ده الافتراضي للسواقين والفنيين.';
+          'ده الافتراضي للسواقين والممرضين.';
     }
     m.body.querySelector('#_attWrap').classList.toggle('on', attBox.checked);
     hint();
@@ -6286,7 +6313,7 @@
       target.setHours(+tp[0], +tp[1] || 0, 0, 0);
       var mustBy = target.getTime() - (st.arriveBeforeMin || 30) * 60000;
       (j.crew || []).forEach(function (sid) {
-        if (!M.countsAttendance(sid)) return;    // السواقين والفنيين مش داخلين تقرير الانضباط
+        if (!M.countsAttendance(sid)) return;    // السواقين والممرضين مش داخلين تقرير الانضباط
         if (!staffStats[sid]) staffStats[sid] = { assigned: 0, checked: 0, late: 0, outside: 0, totalLate: 0 };
         staffStats[sid].assigned++;
         var a = S.all('attendance').filter(function (r) {
@@ -6304,7 +6331,7 @@
     var sKeys = Object.keys(staffStats);
     if (sKeys.length) {
       h += '<div class="card"><div class="card-h"><h3>انضباط المسعفين</h3><span class="spacer"></span>' +
-        '<span class="small muted">السواقين والفنيين مش داخلين · المطلوب الوصول قبل المباراة بـ ' +
+        '<span class="small muted">السواقين والممرضين مش داخلين · المطلوب الوصول قبل المباراة بـ ' +
         (st.arriveBeforeMin || 30) + ' دقيقة · فترة سماح ' + (st.lateGraceMin || 15) + ' دقيقة</span></div>' +
         '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الفرد</th><th>مكلَّف بـ</th><th>سجّل وصول</th><th>نسبة التسجيل</th><th>مرات التأخير</th><th>متوسط التأخير</th><th>خارج النطاق</th></tr></thead><tbody>';
       sKeys.sort(function (a, b) { return staffStats[b].assigned - staffStats[a].assigned; }).forEach(function (sid) {
