@@ -3604,6 +3604,7 @@
       '<button class="btn sm" data-cnew="income">+ إيراد تاني</button>' +
       '<button class="btn sm" data-cnew="withdraw">⇣ سحب المالك</button>' +
       '<button class="btn sm" id="cWdr">📤 كشف السحوبات</button>' +
+      '<button class="btn sm" id="cProfit">📈 أرباح الأيام</button>' +
       '<button class="btn sm" data-cnew="deposit">⇡ إيداع</button>' +
       '<button class="btn sm acc" id="cCount">⚖ جرد الخزنة</button>' +
       '<button class="btn sm ok" id="cSettle">🧾 تصفية الفترة</button>' +
@@ -3752,6 +3753,11 @@
     host.querySelector('#cSettle').onclick = settlePeriod;
     host.querySelector('#cFresh').onclick = freshStart;
     host.querySelector('#cWdr').onclick = function () { withdrawSheet(); };
+    host.querySelector('#cProfit').onclick = function () {
+      profitSheet(function (d) { cashDay = d; render(); setTimeout(function () {
+        var c = host.querySelector('#dPick'); if (c) c.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, 50); });
+    };
     host.querySelector('#sF').onchange = function () { if (this.value) { stmtFrom = this.value; if (!stmtTo || stmtTo < this.value) stmtTo = sT < this.value ? this.value : sT; render(); } };
     host.querySelector('#sT').onchange = function () { if (this.value) { stmtTo = this.value; if (!stmtFrom || stmtFrom > this.value) stmtFrom = sF > this.value ? this.value : sF; render(); } };
     host.querySelectorAll('[data-sq]').forEach(function (b) {
@@ -3893,6 +3899,115 @@
       });
       m.body.querySelectorAll('[data-wid]').forEach(function (tr) {
         tr.onclick = function () { m.close(); editCash(tr.dataset.wid); };
+      });
+    }
+    draw();
+  }
+
+  /* أرباح الأيام: لكل يوم في الفترة — إيراد مبارياته (اتحصّلت أو لأ) + إيرادات تانية،
+     ناقص كل مصروفات اليوم (مكافآت الطاقم، مصاريف المباريات، بنزين، صيانة، مصروفات تانية)
+     = صافي ربح اليوم. ده حساب ربح مش حساب خزنة: سحب المالك والإيداع مش داخلين. */
+  function profitSheet(onPick) {
+    var t = AMB.today();
+    var from = t.slice(0, 8) + '01', to = t;
+    var COLS = [['revenue', 'الإيراد'], ['crew', 'مكافآت الطاقم'], ['extra', 'مصاريف المباريات'],
+                ['fuelT', 'بنزين'], ['maintT', 'صيانة'], ['otherOut', 'مصروفات تانية']];
+    var m = UI.modal({ title: '📈 أرباح الأيام — الإيراد والمصروفات والصافي', size: 'wide', body: '',
+      buttons: [
+        { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
+        { text: '⤓ Excel', keepOpen: true, onClick: function () {
+            var D = calc();
+            var rows = [['أرباح الأيام'], ['من', from, 'إلى', to], [],
+              ['اليوم', 'عدد المباريات'].concat(COLS.map(function (c) { return c[1]; }), ['إجمالي المصروفات', 'صافي الربح'])];
+            D.days.forEach(function (r) {
+              rows.push([r.day, r.n].concat(COLS.map(function (c) { return r[c[0]]; }), [r.exp, r.net]));
+            });
+            rows.push([], ['الإجمالي', D.T.n].concat(COLS.map(function (c) { return D.T[c[0]]; }), [D.T.exp, D.T.net]));
+            UI.downloadCSV('أرباح-الأيام_' + from + '_' + to + '.csv', rows);
+            AMB.toast('تم التصدير', 'ok');
+            return false;
+          } },
+        { spacer: true }, { text: 'إغلاق' }
+      ] });
+    function calc() {
+      var days = [], T = { n: 0, exp: 0, net: 0 };
+      COLS.forEach(function (c) { T[c[0]] = 0; });
+      var d = AMB.parseDay(from), end = AMB.parseDay(to), guard = 0;
+      while (d <= end && guard++ < 800) {
+        var iso = AMB.toISODay(d);
+        var A = M.dayAccount(iso);
+        var r = { day: iso, n: A.rows.length, revenue: A.revenue + A.otherIn, crew: A.crew, extra: A.extra,
+                  fuelT: A.fuelT, maintT: A.maintT, otherOut: A.otherOut };
+        r.exp = r.crew + r.extra + r.fuelT + r.maintT + r.otherOut;
+        r.net = r.revenue - r.exp;
+        if (r.n || r.revenue || r.exp) {
+          days.push(r);
+          T.n += r.n; T.exp += r.exp; T.net += r.net;
+          COLS.forEach(function (c) { T[c[0]] += r[c[0]]; });
+        }
+        d.setDate(d.getDate() + 1);
+      }
+      return { days: days, T: T };
+    }
+    function money(v, neg) {
+      if (!v) return '<span class="muted">—</span>';
+      return esc(fmoney(v));
+    }
+    function netCell(v, tag) {
+      return '<' + tag + ' class="num nowrap" style="color:' + (v >= 0 ? 'var(--ok)' : 'var(--bad)') + '"><strong>' + esc(fmoney(v)) + '</strong></' + tag + '>';
+    }
+    function draw() {
+      var D = calc(), T = D.T;
+      var h = '<div class="print-head"><h2>' + esc(S.settings().company) + ' — أرباح الأيام</h2>' +
+        '<p>من ' + esc(AMB.fmtDay(from)) + ' إلى ' + esc(AMB.fmtDay(to)) + '</p></div>' +
+        '<div class="filters no-print">' +
+          '<label>من</label><input type="date" id="pF" value="' + from + '">' +
+          '<label>إلى</label><input type="date" id="pT" value="' + to + '">' +
+          '<button class="btn sm" data-pq="d">النهارده</button>' +
+          '<button class="btn sm" data-pq="y1">امبارح</button>' +
+          '<button class="btn sm" data-pq="m">الشهر ده</button>' +
+          '<button class="btn sm" data-pq="pm">الشهر اللي فات</button>' +
+        '</div>' +
+        '<div class="grid g4" style="margin-bottom:12px">' +
+          stat('➕ الإيراد', fmoney(T.revenue), T.n + ' مباراة', '#1d75d8') +
+          stat('➖ المصروفات', fmoney(T.exp), 'طاقم، بنزين، صيانة، تانية', '#c1121f') +
+          stat('✅ صافي الربح', fmoney(T.net), D.days.length + ' يوم فيه شغل', T.net >= 0 ? '#17864a' : '#c1121f') +
+          stat('متوسط ربح اليوم', fmoney(D.days.length ? Math.round(T.net / D.days.length) : 0), 'على أيام الشغل', '#7b61ff') +
+        '</div>';
+      if (!D.days.length) {
+        h += '<div class="note">مفيش مباريات ولا مصروفات في الفترة دي.</div>';
+      } else {
+        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>اليوم</th><th>مباريات</th>' +
+          COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') +
+          '<th>إجمالي المصروفات</th><th>صافي الربح</th></tr></thead><tbody>' +
+          D.days.map(function (r) {
+            return '<tr data-pday="' + r.day + '" style="cursor:pointer"><td class="nowrap">' + esc(AMB.fmtDay(r.day)) + '</td>' +
+              '<td class="num">' + (r.n || '<span class="muted">—</span>') + '</td>' +
+              COLS.map(function (c) { return '<td class="num nowrap">' + money(r[c[0]]) + '</td>'; }).join('') +
+              '<td class="num nowrap">' + money(r.exp) + '</td>' + netCell(r.net, 'td') + '</tr>';
+          }).join('') +
+          '</tbody><tfoot><tr><td><strong>الإجمالي</strong></td><td class="num"><strong>' + T.n + '</strong></td>' +
+          COLS.map(function (c) { return '<td class="num nowrap"><strong>' + money(T[c[0]]) + '</strong></td>'; }).join('') +
+          '<td class="num nowrap"><strong>' + money(T.exp) + '</strong></td>' + netCell(T.net, 'td') + '</tr></tfoot></table></div>' +
+          '<div class="hint no-print" style="margin-top:8px">اضغط على أي يوم يفتحلك «حساب اليوم» بالتفصيل. ' +
+          'الإيراد هنا محسوب على يوم المباراة حتى لو لسه ما اتحصّلتش — ده ربح الشغل، مش الفلوس اللي في الخزنة. ' +
+          'سحب المالك مش مصروف ومش داخل هنا.</div>';
+      }
+      m.setBody(h);
+      m.body.querySelector('#pF').onchange = function () { if (this.value) { from = this.value; if (to < from) to = from; draw(); } };
+      m.body.querySelector('#pT').onchange = function () { if (this.value) { to = this.value; if (from > to) from = to; draw(); } };
+      m.body.querySelectorAll('[data-pq]').forEach(function (b) {
+        b.onclick = function () {
+          var q = b.dataset.pq, d = new Date();
+          if (q === 'd') { from = t; to = t; }
+          else if (q === 'y1') { var y = new Date(); y.setDate(y.getDate() - 1); from = to = AMB.toISODay(y); }
+          else if (q === 'm') { from = t.slice(0, 8) + '01'; to = t; }
+          else if (q === 'pm') { from = AMB.toISODay(new Date(d.getFullYear(), d.getMonth() - 1, 1)); to = AMB.toISODay(new Date(d.getFullYear(), d.getMonth(), 0)); }
+          draw();
+        };
+      });
+      m.body.querySelectorAll('[data-pday]').forEach(function (tr) {
+        tr.onclick = function () { m.close(); if (onPick) onPick(tr.dataset.pday); };
       });
     }
     draw();
