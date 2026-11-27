@@ -259,6 +259,12 @@ select { cursor: pointer; }
 .chk:hover { border-color: var(--accent); }
 .chk input { margin: 0; accent-color: var(--brand); }
 .chk.on { background: var(--info-bg); border-color: var(--accent); font-weight: 600; }
+.checks.grouped { display: grid; grid-template-columns: 1fr; gap: 10px; align-content: start; }
+.chk-grp { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; background: var(--panel2); }
+.chk-gh { font-weight: 700; font-size: .85rem; margin-bottom: 7px; padding-bottom: 5px; border-bottom: 1px dashed var(--line); display: flex; align-items: center; gap: 6px; }
+.chk-gn { font-size: .72rem; font-weight: 600; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; opacity: .75; }
+.chk-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.chk-row .chk { border-radius: 8px; }
 
 /* ---------- جداول ---------- */
 

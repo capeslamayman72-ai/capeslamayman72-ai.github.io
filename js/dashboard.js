@@ -49,6 +49,7 @@
   var PAY_METHODS = ['كاش', 'تحويل بنكي', 'انستاباي / محفظة', 'شيك'];
   var VEH_STATUS = ['متاح', 'في مهمة', 'صيانة', 'متوقف'];
   var ROLES = ['سائق', 'مسعف', 'مسعف أول', 'طبيب', 'فني', 'إدارة'];
+  var ROLE_IC = { 'سائق': '🚗', 'مسعف': '🩺', 'مسعف أول': '⭐', 'طبيب': '👨‍⚕️', 'فني': '🔧', 'إدارة': '💼' };
   var MAINT_TYPES = ['غسيل وتنظيف', 'زيت وفلاتر', 'صيانة دورية', 'إطارات', 'فرامل', 'كهرباء',
                      'تبريد وتكييف', 'تعقيم وتطهير', 'أجهزة طبية', 'عطل طارئ', 'رخصة / فحص', 'أخرى'];
 
@@ -1911,7 +1912,9 @@
               return { value: v._id, text: v.name + (v.status !== 'متاح' ? ' (' + v.status + ')' : '') };
             })) }) +
         F({ key: 'crew', label: 'الطاقم المكلَّف', type: 'checks', value: rec.crew || [], req: !id,
-            options: staff.map(function (s) { return { value: s._id, text: s.name + ' — ' + (s.role || '') }; }) }) +
+            options: staff.slice().sort(byRoleThenName).map(function (s) {
+              return { value: s._id, text: s.name, group: (ROLE_IC[s.role] || '👤') + ' ' + (s.role || 'بدون درجة') };
+            }) }) +
         (staff.length ? '' : '<div class="note warn">مفيش أفراد مسجلين — ضيفهم من شاشة «المسعفين والسواقين» عشان تقدر تكلّفهم وتتابع حضورهم.</div>') +
         '<div id="_warn"></div>') +
       fsec(3, '#17864a', '💰 الحسابات',

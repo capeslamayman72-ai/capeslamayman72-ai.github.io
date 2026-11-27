@@ -169,12 +169,23 @@
       h += '<textarea id="' + id + '"' + (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') +
            (o.rows ? ' rows="' + o.rows + '"' : '') + '>' + esc(o.value || '') + '</textarea>';
     } else if (o.type === 'checks') {
-      h += '<div class="checks" id="' + id + '">';
+      /* لو الاختيارات ليها group — بنقسمها مجموعات تحت عنوان لكل مجموعة */
+      var grouped = (o.options || []).some(function (op) { return op.group; });
+      h += '<div class="checks' + (grouped ? ' grouped' : '') + '" id="' + id + '">';
+      var curG = null;
       (o.options || []).forEach(function (op) {
+        if (grouped && op.group !== curG) {
+          if (curG !== null) h += '</div></div>';
+          curG = op.group;
+          var n = (o.options || []).filter(function (x) { return x.group === curG; }).length;
+          h += '<div class="chk-grp"><div class="chk-gh">' + esc(curG || '') +
+               ' <span class="chk-gn">' + n + '</span></div><div class="chk-row">';
+        }
         var on = (o.value || []).indexOf(op.value) > -1;
         h += '<label class="chk' + (on ? ' on' : '') + '"><input type="checkbox" value="' + esc(op.value) + '"' +
              (on ? ' checked' : '') + '>' + esc(op.text) + '</label>';
       });
+      if (grouped && curG !== null) h += '</div></div>';
       h += '</div>';
     } else if (o.type === 'time') {
       h += timeInput(id, o.value);
