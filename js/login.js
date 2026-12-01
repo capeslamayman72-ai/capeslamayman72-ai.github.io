@@ -257,9 +257,15 @@
     var h = '<div class="card"><div class="card-h"><h3>👤 حسابات المديرين</h3><span class="spacer"></span>' +
       '<span class="small muted">إنت داخل باسم <strong>' + esc(me.user) + '</strong></span></div><div class="card-b">' +
       '<ul class="list">' + list.map(function (a) {
+        var lk = lockOf(a.id);
         return '<li><div style="flex:1"><div class="ttl">' + esc(a.user) + (a.owner ? ' <span class="tag info">المالك</span>' : '') +
-          (a.id === me.id ? ' <span class="tag ok">إنت</span>' : '') + '</div></div>' +
+          (lk ? ' <span class="tag bad">🔒 مقفول</span>' : '') +
+          (a.id === me.id ? ' <span class="tag ok">إنت</span>' : '') + '</div>' +
+          (lk ? '<div class="small muted">' + esc(lk.msg || '') + '</div>' : '') + '</div>' +
           ((a.id === me.id || isOwner) ? '<button class="btn sm" data-adpin="' + a.id + '">تغيير الرقم</button>' : '') +
+          (isOwner && !a.owner ? (lk
+              ? '<button class="btn sm ok" data-adunlock="' + a.id + '">🔓 فك القفل</button>'
+              : '<button class="btn sm" data-adlock="' + a.id + '">🔒 قفل</button>') : '') +
           (isOwner && a.id !== me.id ? '<button class="btn sm danger" data-addel="' + a.id + '">حذف</button>' : '') + '</li>';
       }).join('') + '</ul>' +
       (isOwner ? '<button class="btn pri" id="adAdd" style="margin-top:10px">+ مدير جديد</button>'
@@ -274,6 +280,19 @@
     container.querySelectorAll('[data-adpin]').forEach(function (b) {
       b.onclick = function () { editAdmin(byId(b.dataset.adpin), function () { adminsCard(container); }); };
     });
+    container.querySelectorAll('[data-adlock]').forEach(function (b) {
+      b.onclick = function () { lockAdmin(byId(b.dataset.adlock), function () { adminsCard(container); }); };
+    });
+    container.querySelectorAll('[data-adunlock]').forEach(function (b) {
+      b.onclick = function () {
+        var a = byId(b.dataset.adunlock);
+        UI.confirm('فك القفل عن ' + a.user + '؟', { detail: 'هيقدر يستخدم السيستم كله تاني.' }).then(function (ok) {
+          if (!ok || !me || !me.owner) return;
+          setLock(a.id, null);
+          AMB.toast('اتفك القفل عن ' + a.user, 'ok'); adminsCard(container);
+        });
+      };
+    });
     container.querySelectorAll('[data-addel]').forEach(function (b) {
       b.onclick = function () {
         var a = byId(b.dataset.addel);
@@ -283,6 +302,40 @@
           AMB.toast('اتحذف حساب ' + a.user); adminsCard(container);
         });
       };
+    });
+  }
+
+  /* قفل مدير بأمر المالك — محفوظ في الإعدادات (mgrLocks) فبيوصل لكل أجهزته.
+     مفيش تخطي: بيتفك من هنا بس، بإيد المالك. */
+  function lockOf(id) {
+    var L = (S.settings().mgrLocks || {})[id];
+    return L && L.on ? L : null;
+  }
+  function setLock(id, val) {
+    var st = S.settings();
+    var all = Object.assign({}, st.mgrLocks || {});
+    if (val) all[id] = val; else delete all[id];
+    st.mgrLocks = all;
+    S.saveSettings(st);
+  }
+  function lockAdmin(a, after) {
+    if (!a || !me || !me.owner) return;
+    var d = new Date(); d.setDate(0);   /* آخر يوم في الشهر اللي فات */
+    var mName = (AMB.AR_MONTHS || [])[d.getMonth()] || '';
+    UI.modal({
+      title: '🔒 قفل حساب ' + a.user, size: 'narrow',
+      body: '<div class="field"><label for="_lkM">الرسالة اللي هتظهرله</label>' +
+          '<input id="_lkM" value="' + esc('برجاء الانتهاء من حسابات شهر ' + mName) + '"></div>' +
+        '<div class="field"><label for="_lkA">يقدر يشتغل في إيه وهو مقفول؟</label><select id="_lkA">' +
+          '<option value="acct">شاشات الحسابات بس (الخزنة، التحصيل، تقرير اليوم، الجدول...)</option>' +
+          '<option value="none">ولا حاجة — السيستم كله مقفول</option></select></div>' +
+        '<div class="note">مفيش زرار تخطي. القفل بيتشال لما إنت تدوس «🔓 فك القفل» هنا بس.</div>',
+      buttons: [{ text: '🔒 اقفل', cls: 'danger', onClick: function (api) {
+          var msg = api.body.querySelector('#_lkM').value.trim() || 'برجاء الانتهاء من المطلوب';
+          setLock(a.id, { on: true, msg: msg, allow: api.body.querySelector('#_lkA').value, by: me.user, at: Date.now() });
+          AMB.toast('اتقفل حساب ' + a.user, 'ok');
+          if (after) after();
+        } }, { spacer: true }, { text: 'إلغاء' }]
     });
   }
 

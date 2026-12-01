@@ -298,6 +298,54 @@
     };
   }
 
+  /* قفل مدير بأمر المالك: المالك بيقفل حساب مدير برسالة (مثلاً «خلّص حسابات الشهر»).
+     مفيش زرار تخطي. لو المالك سايبله شاشات الحسابات مفتوحة، بيشتغل فيها وفوقها شريط
+     أحمر، وأي شاشة تانية بتتقفل. بيتفك من المالك بس (الإعدادات ← حسابات المديرين). */
+  var MGR_LOCK_OK = { day: 1, schedule: 1, pay: 1, due: 1, payroll: 1, cash: 1, fuel: 1, maint: 1, reports: 1 };
+  function myMgrLock() {
+    var me = AMB.Login && AMB.Login.current && AMB.Login.current();
+    if (!me || me.owner || !me.id) return null;
+    var L = (S.settings().mgrLocks || {})[me.id];
+    return L && L.on ? L : null;
+  }
+  function updateMgrLock() {
+    var L = myMgrLock();
+    var blk = document.getElementById('mgrBlock'), ban = document.getElementById('mgrBanner');
+    if (!L) { if (blk) blk.remove(); if (ban) ban.remove(); return; }
+    var msg = L.msg || 'برجاء الانتهاء من المطلوب';
+    if (L.allow !== 'none' && MGR_LOCK_OK[current]) {
+      if (blk) blk.remove();
+      if (!ban) {
+        ban = document.createElement('div'); ban.id = 'mgrBanner'; ban.className = 'mgr-banner no-print';
+        var vw = document.getElementById('view');
+        if (vw && vw.parentNode) vw.parentNode.insertBefore(ban, vw); else document.body.appendChild(ban);
+      }
+      var bk = msg + '|' + (L.by || '');
+      if (ban.dataset.k !== bk) {
+        ban.dataset.k = bk;
+        ban.innerHTML = '🔒 <strong>' + esc(msg) + '</strong> <span class="small">— باقي السيستم مقفول لحد ما ' + esc(L.by || 'المالك') + ' يفكه</span>';
+      }
+      return;
+    }
+    if (ban) ban.remove();
+    if (!blk) { blk = document.createElement('div'); blk.id = 'mgrBlock'; blk.className = 'rep-block mgr-block'; document.body.appendChild(blk); }
+    var key = msg + '|' + (L.allow || '') + '|' + (L.by || '');
+    if (blk.dataset.k === key) return;
+    blk.dataset.k = key;
+    var links = L.allow === 'none' ? '' :
+      '<div class="small muted" style="margin:0 0 8px">تقدر تشتغل في شاشات الحسابات بس:</div><div class="rep-block-list">' +
+      [['cash', '🏦 الخزنة'], ['due', '⏳ لم تُحصّل'], ['day', '📋 تقرير اليوم'], ['pay', '₤ التحصيل والفلوس'],
+       ['payroll', '👥 مستحقات الفريق'], ['reports', '📊 التقارير']].map(function (x) {
+        return '<button type="button" class="btn pri" data-mgo="' + x[0] + '">' + x[1] + '</button>';
+      }).join('') + '</div>';
+    blk.innerHTML = '<div class="rep-block-card">' +
+      '<div class="rep-block-ic">🔒</div>' +
+      '<h2>' + esc(msg) + '</h2>' +
+      '<p>الشاشة دي مش هتتشال غير بأمر من <strong>' + esc(L.by || 'المالك') + '</strong>.</p>' +
+      links + '</div>';
+    blk.querySelectorAll('[data-mgo]').forEach(function (b) { b.onclick = function () { go(b.dataset.mgo); }; });
+  }
+
   /* الدرجة «فني» اتغيّر اسمها لـ «ممرض» — بنحوّل الأفراد القدام ومكافآت الدرجة في الإعدادات.
      العملية بتتعمل مرة وبعدها ما بتلاقيش حاجة تعملها. الإعدادات بس بعد ما توصل من السحابة. */
   var OLD_ROLE = 'فني', NEW_ROLE = 'ممرض';
@@ -362,6 +410,7 @@
     }
 
     updateReportAlert();
+    try { updateMgrLock(); } catch (e) { console.warn('mgrLock', e); }
 
     /* رصيد الخزنة — ظاهر فوق في كل الشاشات */
     var ct = document.getElementById('cashTxt');

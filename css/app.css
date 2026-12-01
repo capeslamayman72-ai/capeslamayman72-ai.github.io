@@ -1018,3 +1018,10 @@ body.gated .app { visibility: hidden; }
 .stmt-sec { font-size: .8rem; font-weight: 700; color: var(--ink3, var(--ink2)); margin: 10px 0 2px; }
 .stmt .kv.sub { font-weight: 700; border-top: 1px dashed var(--line); }
 .late-tag { font-size: .72rem; }
+
+/* ---------- قفل مدير بأمر المالك ---------- */
+.mgr-block { z-index: 8600; }
+.mgr-banner {
+  position: sticky; top: 0; z-index: 50; background: var(--bad, #c1121f); color: #fff; border-radius: 10px; margin-bottom: 12px;
+  padding: 8px 14px; text-align: center; font-size: .9rem; box-shadow: 0 2px 8px rgba(0,0,0,.2);
+}
