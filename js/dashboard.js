@@ -323,7 +323,7 @@
       var bk = msg + '|' + (L.by || '');
       if (ban.dataset.k !== bk) {
         ban.dataset.k = bk;
-        ban.innerHTML = '🔒 <strong>' + esc(msg) + '</strong> <span class="small">— باقي السيستم مقفول لحد ما ' + esc(L.by || 'المالك') + ' يفكه</span>';
+        ban.innerHTML = '🔒 <strong>' + esc(msg) + '</strong>';
       }
       return;
     }
@@ -341,7 +341,6 @@
     blk.innerHTML = '<div class="rep-block-card">' +
       '<div class="rep-block-ic">🔒</div>' +
       '<h2>' + esc(msg) + '</h2>' +
-      '<p>الشاشة دي مش هتتشال غير بأمر من <strong>' + esc(L.by || 'المالك') + '</strong>.</p>' +
       links + '</div>';
     blk.querySelectorAll('[data-mgo]').forEach(function (b) { b.onclick = function () { go(b.dataset.mgo); }; });
   }
