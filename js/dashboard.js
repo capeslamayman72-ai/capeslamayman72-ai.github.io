@@ -6286,6 +6286,7 @@
         '<button class="btn sm' + (acctBasis === 'paid' ? ' pri' : '') + '" data-b="paid">💵 الربح بالمحصّل</button>' +
         '<button class="btn sm' + (acctBasis === 'all' ? ' pri' : '') + '" data-b="all">📋 شامل غير المحصّل</button>' +
       '</div><span class="spacer"></span>' +
+      '<button class="btn sm pri" id="acDaily">📅 كشف يومي (ملف واحد)</button>' +
       '<button class="btn sm ok" id="acXls">⤓ Excel</button>' +
       '<button class="btn sm acc" id="acPdf">🖨 PDF / طباعة</button></div>';
 
@@ -6410,6 +6411,143 @@
       setTimeout(function () { document.title = old; }, 1500);
     };
     host.querySelector('#acXls').onclick = function () { acctExcel(D); };
+    host.querySelector('#acDaily').onclick = function () { acctDaily(D); };
+  }
+
+  /* كشف يومي: كل يوم في سطر — مبارياته وإيرادها، والمكافآت والمصاريف والتفويل والصيانة
+     والمصروفات التانية، وصافي ربحه — وآخر المدة مجموع كل عمود. مبني على نفس بيانات
+     الحسابات الشاملة (بالمحصّل أو شامل غير المحصّل)، فالإجمالي بيطابق الشاشة بالظبط. */
+  function acctDaily(D) {
+    var from = D.from, to = D.to, isPaid = D.basis === 'paid';
+    var mny = function (n) { return money(Math.round(n)); };
+    var COLS = [['n', 'مباريات'], ['rev', 'إيراد المباريات'], ['inc', 'إيرادات تانية'], ['crew', 'مكافآت الطاقم'],
+                ['extra', 'مصاريف المباريات'], ['fuel', 'تفويل'], ['maint', 'صيانة'], ['other', 'مصروفات تانية'],
+                ['exp', 'إجمالي المصروفات'], ['net', 'صافي الربح']];
+    var days = {};
+    function day(iso) {
+      return days[iso] || (days[iso] = { day: iso, n: 0, rev: 0, inc: 0, crew: 0, extra: 0, fuel: 0, maint: 0, other: 0,
+                                         matches: [], items: [] });
+    }
+    D.matches.forEach(function (r) {
+      var d = day(r.date);
+      d.n++; d.rev += r.rev; d.crew += r.crew; d.extra += r.extra;
+      d.matches.push(r);
+    });
+    D.expenses.forEach(function (e) {
+      var d = day(e.date);
+      if (e.kind === 'بنزين') d.fuel += e.amount;
+      else if (e.kind === 'صيانة') d.maint += e.amount;
+      else d.other += e.amount;
+      d.items.push(e);
+    });
+    S.all('cash').forEach(function (c) {
+      var v = Number(c.amount) || 0;
+      if (c.type !== 'income' || !v || !c.date || c.date < from || c.date > to) return;
+      var d = day(c.date);
+      d.inc += v;
+      d.items.push({ date: c.date, kind: 'إيراد', what: (c.category || 'إيراد تاني') + (c.note ? ' (' + c.note + ')' : ''), amount: v, isIn: true });
+    });
+    var list = Object.keys(days).sort().map(function (k) {
+      var d = days[k];
+      d.exp = d.crew + d.extra + d.fuel + d.maint + d.other;
+      d.net = d.rev + d.inc - d.exp;
+      d.matches.sort(function (a, b) { return (a.time || '').localeCompare(b.time || ''); });
+      return d;
+    });
+    var T = {};
+    COLS.forEach(function (c) { T[c[0]] = list.reduce(function (a, d) { return a + d[c[0]]; }, 0); });
+    var basisTxt = isPaid ? 'الإيراد بالمحصّل فعلاً' : 'الإيراد شامل اللي لسه ما اتحصّلش';
+    var col = function (n) { return n >= 0 ? 'var(--ok)' : 'var(--bad)'; };
+    var cell = function (k, v) {
+      if (k === 'n') return '<td class="num">' + (v || '<span class="muted">—</span>') + '</td>';
+      if (k === 'net') return '<td class="num nowrap" style="color:' + col(v) + '"><strong>' + esc(mny(v)) + '</strong></td>';
+      return '<td class="num nowrap">' + (v ? esc(mny(v)) : '<span class="muted">—</span>') + '</td>';
+    };
+
+    var h = '<div class="print-head"><h2>' + esc(S.settings().company) + ' — الكشف اليومي</h2>' +
+      '<p>من ' + esc(AMB.fmtDay(from)) + ' إلى ' + esc(AMB.fmtDay(to)) + ' · ' + basisTxt + '</p></div>' +
+      '<div class="note no-print" style="margin-bottom:10px">' + basisTxt + '. دوس على أي يوم يفتحلك مبارياته ومصروفاته بالتفصيل.</div>' +
+      '<div class="grid g4" style="margin-bottom:12px">' +
+        stat('➕ الإيراد', fmoney(T.rev + T.inc), T.n + ' مباراة', '#1d75d8') +
+        stat('➖ المصروفات', fmoney(T.exp), 'مكافآت ' + fmoney(T.crew) + ' · تفويل ' + fmoney(T.fuel) + ' · صيانة ' + fmoney(T.maint), '#c1121f') +
+        stat('✅ صافي الربح', fmoney(T.net), list.length + ' يوم', T.net >= 0 ? '#17864a' : '#c1121f') +
+        stat('متوسط ربح اليوم', fmoney(list.length ? Math.round(T.net / list.length) : 0), 'على أيام الشغل', '#7b61ff') +
+      '</div>';
+    if (!list.length) {
+      h += '<div class="note">مفيش مباريات ولا مصروفات في الفترة دي.</div>';
+    } else {
+      h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>اليوم</th>' +
+        COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>';
+      list.forEach(function (d) {
+        h += '<tr data-dd="' + d.day + '" style="cursor:pointer"><td class="nowrap">' + esc(AMB.fmtDay(d.day)) + '</td>' +
+          COLS.map(function (c) { return cell(c[0], d[c[0]]); }).join('') + '</tr>' +
+          '<tr class="dd-x" data-ddx="' + d.day + '" style="display:none"><td colspan="' + (COLS.length + 1) + '" style="background:var(--panel2)">' +
+          dayDetail(d) + '</td></tr>';
+      });
+      h += '</tbody><tfoot><tr><td><strong>الإجمالي آخر المدة</strong></td>' +
+        COLS.map(function (c) { return cell(c[0], T[c[0]]).replace('<td', '<td style="font-weight:800"'); }).join('') +
+        '</tr></tfoot></table></div>';
+    }
+
+    function dayDetail(d) {
+      var x = '';
+      if (d.matches.length) {
+        x += '<div class="small" style="font-weight:700;margin:2px 0 4px">⚽ المباريات</div><ul class="small" style="margin:0 0 6px;padding-inline-start:18px">' +
+          d.matches.map(function (r) {
+            return '<li>' + esc((r.time ? AMB.fmtTime(r.time) + ' — ' : '') + r.venue + (r.sport ? ' (' + r.sport + ')' : '')) +
+              ': ' + esc(mny(r.rev)) + (r.pay !== 'محصّل' ? ' <span class="muted">⏳ ' + esc(r.pay) + (isPaid ? ' — مش داخلة' : '') + '</span>' : '') +
+              ' · مكافآت ' + esc(mny(r.crew)) + (r.extra ? ' · مصاريف ' + esc(mny(r.extra)) : '') +
+              (r.crewNames ? ' <span class="muted">(' + esc(r.crewNames) + ')</span>' : '') + '</li>';
+          }).join('') + '</ul>';
+      }
+      if (d.items.length) {
+        x += '<div class="small" style="font-weight:700;margin:2px 0 4px">🧾 التفويل والصيانة والمصروفات</div><ul class="small" style="margin:0;padding-inline-start:18px">' +
+          d.items.map(function (e) {
+            return '<li>' + esc(e.kind) + ': ' + esc(e.what || '') + ' — ' + (e.isIn ? '+ ' : '− ') + esc(mny(e.amount)) + '</li>';
+          }).join('') + '</ul>';
+      }
+      return x || '<span class="small muted">مفيش تفاصيل</span>';
+    }
+
+    var m = UI.modal({ title: '📅 الكشف اليومي', size: 'wide', body: h,
+      buttons: [
+        { text: '⤓ Excel (ملف واحد)', cls: 'ok', keepOpen: true, onClick: function () { exportFile(); return false; } },
+        { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () {
+            /* في الطباعة بنفتح تفاصيل كل يوم */
+            m.body.querySelectorAll('[data-ddx]').forEach(function (r) { r.style.display = ''; });
+            window.print(); return false;
+          } },
+        { spacer: true }, { text: 'إغلاق' }
+      ] });
+    m.body.querySelectorAll('[data-dd]').forEach(function (tr) {
+      tr.onclick = function () {
+        var x = m.body.querySelector('[data-ddx="' + tr.dataset.dd + '"]');
+        if (x) x.style.display = x.style.display === 'none' ? '' : 'none';
+      };
+    });
+
+    function exportFile() {
+      var out = [['الكشف اليومي — ' + (S.settings().company || '')], ['من', from, 'إلى', to], [basisTxt], [],
+        ['ملخص الأيام'], ['اليوم'].concat(COLS.map(function (c) { return c[1]; }))];
+      list.forEach(function (d) { out.push([d.day].concat(COLS.map(function (c) { return Math.round(d[c[0]]); }))); });
+      out.push(['الإجمالي آخر المدة'].concat(COLS.map(function (c) { return Math.round(T[c[0]]); })));
+      out.push([], ['التفاصيل يوم بيوم'], ['اليوم', 'النوع', 'البيان', 'الطاقم', 'الحالة', 'داخل', 'خارج', 'صافي اليوم']);
+      list.forEach(function (d) {
+        d.matches.forEach(function (r) {
+          out.push([d.day, 'مباراة', (r.time ? r.time + ' ' : '') + r.venue + (r.sport ? ' — ' + r.sport : ''), r.crewNames, r.pay, Math.round(r.rev), '']);
+          if (r.crew) out.push([d.day, 'مكافآت الطاقم', r.venue, r.crewNames, '', '', Math.round(r.crew)]);
+          if (r.extra) out.push([d.day, 'مصاريف مباراة', r.venue, '', '', '', Math.round(r.extra)]);
+        });
+        d.items.forEach(function (e) {
+          out.push([d.day, e.kind, e.what || '', '', '', e.isIn ? Math.round(e.amount) : '', e.isIn ? '' : Math.round(e.amount)]);
+        });
+        out.push([d.day, 'صافي اليوم', '', '', '', '', '', Math.round(d.net)]);
+        out.push([]);
+      });
+      out.push(['الإجمالي آخر المدة', '', '', '', '', Math.round(T.rev + T.inc), Math.round(T.exp), Math.round(T.net)]);
+      UI.downloadCSV('الكشف-اليومي_' + from + '_' + to + '.csv', out);
+      AMB.toast('تم تنزيل الملف', 'ok');
+    }
   }
 
   /* Excel حقيقي (.xlsx) بصفحات منفصلة — المكتبة بتتحمّل أول ما تدوس بس */
