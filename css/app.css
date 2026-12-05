@@ -1025,3 +1025,11 @@ body.gated .app { visibility: hidden; }
   position: sticky; top: 0; z-index: 50; background: var(--bad, #c1121f); color: #fff; border-radius: 10px; margin-bottom: 12px;
   padding: 8px 14px; text-align: center; font-size: .9rem; box-shadow: 0 2px 8px rgba(0,0,0,.2);
 }
+
+/* ---------- شريط «فيه نسخة جديدة» ---------- */
+.upd-bar {
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 9000;
+  background: #1d75d8; color: #fff; padding: 10px 16px; border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.3); font-size: .92rem; max-width: calc(100vw - 32px); text-align: center;
+}
+.upd-bar button { margin-inline-start: 8px; background: #fff; color: #1d75d8; border: 0; border-radius: 8px; padding: 5px 12px; font-weight: 700; cursor: pointer; font-family: inherit; }

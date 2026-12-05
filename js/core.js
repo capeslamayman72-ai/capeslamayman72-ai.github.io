@@ -152,6 +152,15 @@
 
   var NS = 'amb_v1_';
 
+  /* رقم نسخة الكود اللي شغالة على الجهاز ده — من ?v= في رابط core.js */
+  var APP_VER = (function () {
+    try {
+      var s = document.currentScript && document.currentScript.src;
+      var m = s && s.match(/[?&]v=(\d+)/);
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  })();
+
   var COLLECTIONS = ['vehicles', 'staff', 'venues', 'assignments',
                      'attendance', 'maintenance', 'fuel', 'incidents', 'tracks', 'payouts',
                      'dayReports', 'cash'];
@@ -719,6 +728,20 @@
       list.push(rec);
       this._snapSet(col, rec);
       this._saveSoon(col);
+      return true;
+    },
+
+    /* نسخة السحابة تحل محل اللي هنا مهما كان التوقيت — للمطابقة الكاملة بس */
+    adopt: function (col, rec) {
+      if (!rec || !rec._id) return false;
+      var list = this.load(col);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i]._id === rec._id) {
+          if (JSON.stringify(list[i]) === JSON.stringify(rec)) return false;
+          list[i] = rec; this._snapSet(col, rec); this._saveSoon(col); return true;
+        }
+      }
+      list.push(rec); this._snapSet(col, rec); this._saveSoon(col);
       return true;
     },
 
@@ -1348,7 +1371,8 @@
     beat: function () {
       if (!(this.useWS && global.AMB_WS)) return;
       var d = Device.get();
-      global.AMB_WS.beat({ _id: d.id, name: Device.name(), pg: Device.page(), at: Date.now(), sums: this.sums() });
+      global.AMB_WS.beat({ _id: d.id, name: Device.name(), pg: Device.page(), at: Date.now(), sums: this.sums(),
+                           v: APP_VER, q: this.pending() });
     },
 
     watchDevices: function () {
@@ -1394,6 +1418,24 @@
             }
             return canOverwrite && (rec._ts || 0) > (r._ts || 0);
           });
+          /* والعكس كمان: أي سجل في السحابة أحدث من اللي هنا (أو مش موجود هنا خالص)
+             بينزل. قبل كده المطابقة كانت بترفع بس — فالجهاز اللي فاته تحديث وهو
+             مقفول كان بيفضل مختلف لحد ما البث يجيبله نفس السجل بالصدفة. */
+          var localById = {};
+          Store.raw(col).forEach(function (rec) { if (rec && rec._id) localById[rec._id] = rec; });
+          var pulled = false;
+          Object.keys(remote).forEach(function (k) {
+            var r = remote[k];
+            if (!r || !r._id) return;
+            var loc = localById[r._id];
+            if (!loc || (r._ts || 0) > (loc._ts || 0)) {
+              if (Store.merge(col, self._clean(col, r))) pulled = true;
+            } else if ((r._ts || 0) === (loc._ts || 0) && !!r._del !== !!loc._del) {
+              /* نفس التوقيت بس واحد ممسوح والتاني لأ — السحابة هي الحكم */
+              if (Store.adopt(col, self._clean(col, r))) pulled = true;
+            }
+          });
+          if (pulled) Store._emit(col);
           return Promise.all(todo.map(function (rec) {
             return self.push(col, rec).then(function (ok) { if (ok) pushed++; });
           }));
@@ -1406,6 +1448,85 @@
         return pushed;
       }).catch(function () { self._reconciling = null; return 0; });
       return this._reconciling;
+    },
+
+    /* مطابقة كاملة مع السحابة: اللي على الجهاز ده بس (أو أحدث ومحتاج يترفع) بيطلع الأول
+       عشان مايضيعش شغل، وبعدها كل سجل تاني بياخد نسخة السحابة بالظبط. النتيجة: الجهاز
+       ده نسخة طبق الأصل من السحابة. بتشتغل لوحدها لما حد يدوس «طابق كل الأجهزة». */
+    hardResync: function () {
+      var self = this;
+      if (!(this.useWS && global.AMB_WS)) return Promise.resolve(null);
+      if (this._hardRunning) return this._hardRunning;
+      var canOverwrite = !!this.auditOn;
+      var cols = (this._cols || COLLECTIONS).filter(function (c) {
+        return c !== 'tracks' && c !== 'settings' && c !== AUDIT_COL;
+      });
+      var st = { pushed: 0, fixed: 0, failed: 0 };
+      this._hardRunning = Promise.all(cols.map(function (col) {
+        return global.AMB_WS.fetchAll(col).then(function (remote) {
+          if (remote === null) { st.failed++; return; }
+          var list = Store.load(col), seen = {}, changed = false;
+          for (var i = 0; i < list.length; i++) {
+            var rec = list[i];
+            if (!rec || !rec._id) continue;
+            seen[rec._id] = 1;
+            var r = remote[rec._id];
+            if (!r) {
+              if (!rec._del) { self.push(col, rec); st.pushed++; }
+              continue;
+            }
+            var newer = (rec._ts || 0) > (r._ts || 0);
+            if (newer && rec._pt && rec._pt === rec._ts && rec._pf) {
+              var part = { _id: rec._id, _ts: rec._ts };
+              rec._pf.forEach(function (k) { if (rec[k] !== undefined) part[k] = rec[k]; });
+              self.patchRemote(col, rec._id, part); st.pushed++;
+              continue;
+            }
+            if (newer) {
+              /* أحدث هنا: لوحة المدير بترفعه. صفحة المسعف بتسيبه زي ما هو — شايفة نسخة منقوصة
+                 من المهمة ومينفعش تكتبها كاملة فوق السحابة؛ تعديلاتها بتطلع كحقول (فوق) */
+              if (canOverwrite) { self.push(col, rec); st.pushed++; }
+              continue;
+            }
+            var c = self._clean(col, r);
+            if (JSON.stringify(rec) !== JSON.stringify(c)) {
+              list[i] = c; Store._snapSet(col, c); changed = true; st.fixed++;
+            }
+          }
+          Object.keys(remote).forEach(function (k) {
+            var r = remote[k];
+            if (!r || !r._id || seen[r._id]) return;
+            var c = self._clean(col, r);
+            list.push(c); Store._snapSet(col, c); changed = true; st.fixed++;
+          });
+          if (changed) { Store.save(col); Store._emit(col); }
+        });
+      })).then(function () {
+        self._hardRunning = null;
+        if (!st.failed) self._lastReconcile = Date.now();
+        self.beat();
+        return st;
+      }).catch(function () { self._hardRunning = null; return null; });
+      return this._hardRunning;
+    },
+
+    /* أمر «طابق كل الأجهزة»: وقته بيتحفظ في الإعدادات، وكل جهاز يشوفه وهو مفتوح
+       (أو أول ما يتفتح) بيعمل مطابقة كاملة مرة واحدة. */
+    checkResyncOrder: function () {
+      var self = this;
+      if (!this.settingsReady || !(this.useWS && global.AMB_WS)) return;
+      var at = Number(Store.settings().resyncAt) || 0;
+      var done = 0;
+      try { done = Number(localStorage.getItem(NS + 'hardSync')) || 0; } catch (e) { }
+      if (!at || at <= done || this._hardRunning) return;
+      this.hardResync().then(function (r) {
+        if (!r || r.failed) return;   /* هيحاول تاني في الدقيقة الجاية */
+        try { localStorage.setItem(NS + 'hardSync', String(at)); } catch (e) { }
+        try {
+          global.AMB && AMB.toast && AMB.toast('✓ الجهاز ده اتطابق مع السحابة' +
+            (r.fixed ? ' — اتصلّح ' + r.fixed + ' سجل' : '') + (r.pushed ? '، واترفع ' + r.pushed : ''), 'ok', 6000);
+        } catch (e) { }
+      });
     },
 
     /* سحب كامل مرة واحدة — للصفحات اللي مش محتاجة بث حي */
@@ -1700,7 +1821,64 @@
   global.addEventListener && global.addEventListener('pageshow', function () { resync(true); });
 
   /* وشبكة أمان: سحب دوري كل دقيقة حتى لو البث شغال — رخيص وبيضمن التطابق */
-  setInterval(function () { resync(); Sync.beat(); }, 60000);
+  setInterval(function () { resync(); Sync.beat(); Sync.checkResyncOrder(); }, 60000);
+
+  /* أمر «طابق كل الأجهزة» بيوصل مع الإعدادات — نشيّك أول ما تتغيّر */
+  Store.onChange(function (col) {
+    if (col === 'settings') setTimeout(function () { Sync.checkResyncOrder(); }, 500);
+  });
+
+  /* ---- تحديث تلقائي لما نسخة جديدة تترفع ----
+     كل جهاز كان بيفضل شغال بالكود القديم لحد ما حد يعمل تحديث للصفحة بإيده،
+     فالأجهزة كانت بتحسب وتعرض بطرق مختلفة. دلوقتي كل ١٠ دقايق (وكل ما الصفحة
+     ترجع للواجهة) بنشوف رقم النسخة على الموقع؛ لو أحدث، بنحدّث لوحدنا في وقت
+     آمن: مفيش نافذة مفتوحة، ولا حد بيكتب، ولا حاجة لسه ما اترفعتش. */
+  var _newVer = null, _lastVerCheck = 0;
+  function busyNow() {
+    if (Sync.pending && Sync.pending() > 0) return true;
+    if (document.querySelector('.modal-bg, .modal')) return true;
+    var a = document.activeElement;
+    return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
+  function tryReload() {
+    if (!_newVer || busyNow()) return false;
+    try { sessionStorage.setItem(NS + 'reloadedTo', _newVer); } catch (e) { }
+    location.reload();
+    return true;
+  }
+  function showUpdateBar() {
+    if (document.getElementById('updBar')) return;
+    var b = document.createElement('div');
+    b.id = 'updBar'; b.className = 'upd-bar no-print';
+    b.innerHTML = '🔄 فيه نسخة جديدة من السيستم — <button type="button">حدّث دلوقتي</button>';
+    b.querySelector('button').onclick = function () { location.reload(); };
+    document.body.appendChild(b);
+  }
+  function checkUpdate(force) {
+    if (!APP_VER || !/^https?:$/.test(location.protocol)) return;
+    if (!force && Date.now() - _lastVerCheck < 600000) return;
+    _lastVerCheck = Date.now();
+    fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (t) {
+        var m = t && t.match(/js\/core\.js\?v=(\d+)/);
+        if (!m || Number(m[1]) <= Number(APP_VER)) return;
+        /* لو لسه محدّثين للنسخة دي والملف القديم لسه في الكاش — مانلفّش في دايرة */
+        var tried = null;
+        try { tried = sessionStorage.getItem(NS + 'reloadedTo'); } catch (e) { }
+        _newVer = m[1];
+        if (tried === _newVer) { showUpdateBar(); return; }
+        if (!tryReload()) showUpdateBar();
+      }).catch(function () { });
+  }
+  if (global.document) {
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (_newVer) tryReload(); else checkUpdate(false);
+    });
+    setTimeout(function () { checkUpdate(true); }, 20000);
+    setInterval(function () { if (_newVer) tryReload(); else checkUpdate(false); }, 120000);
+  }
 
   /* إعادة محاولة دورية — على الشبكات المتقطعة الطلب بينجح من التالتة أو الرابعة.
      من غير ده السجل اللي فشل بيفضل في الطابور لحد ما المستخدم يعمل تعديل تاني. */
@@ -2417,7 +2595,7 @@
   /* ---------------- التصدير ---------------- */
 
   global.AMB = {
-    AR_DAYS: AR_DAYS, AR_MONTHS: AR_MONTHS, COLLECTIONS: COLLECTIONS,
+    AR_DAYS: AR_DAYS, AR_MONTHS: AR_MONTHS, COLLECTIONS: COLLECTIONS, APP_VER: APP_VER,
     uid: uid, esc: esc, toast: toast,
     parseDay: parseDay, toISODay: toISODay, today: today,
     fmtDay: fmtDay, fmtDayShort: fmtDayShort, fmtTime: fmtTime,

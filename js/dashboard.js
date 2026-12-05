@@ -6781,8 +6781,28 @@
     var dsync = host.querySelector('#devSync');
     if (dsync) dsync.onclick = function () {
       dsync.disabled = true; dsync.textContent = '↻ بيطابق...';
-      Sync.resync && Sync.resync(true); Sync.beat();
-      setTimeout(function () { render(); }, 5000);
+      Sync.flush && Sync.flush();
+      (Sync.hardResync ? Sync.hardResync() : Promise.resolve(null)).then(function (r) {
+        if (r && !r.failed) AMB.toast('✓ الجهاز ده متطابق مع السحابة' + (r.fixed ? ' — اتصلّح ' + r.fixed + ' سجل' : '') +
+          (r.pushed ? '، واترفع ' + r.pushed : ''), 'ok', 6000);
+        else AMB.toast('ماقدرتش أوصل للسحابة — جرّب تاني', 'error');
+        render();
+      });
+    };
+    var dall = host.querySelector('#devSyncAll');
+    if (dall) dall.onclick = function () {
+      if (AMB.Sync.config() && !AMB.Sync.settingsReady) { AMB.toast('استنى ثواني لحد ما الاتصال يكمل', 'warn'); return; }
+      UI.confirm('طابق كل الأجهزة مع السحابة؟', {
+        detail: 'كل جهاز هيرفع أي حاجة عنده لسه ما اترفعتش، وبعدين ياخد نسخة السحابة بالظبط. ' +
+          'الأجهزة المفتوحة دلوقتي خلال دقيقة، والمقفولة أول ما تتفتح. مفيش حاجة هتتمسح من السحابة.'
+      }).then(function (ok) {
+        if (!ok) return;
+        var st = S.settings();
+        st.resyncAt = Date.now();
+        S.saveSettings(st);
+        AMB.toast('اتبعت أمر المطابقة لكل الأجهزة', 'ok');
+        setTimeout(function () { Sync.checkResyncOrder(); }, 300);
+      });
     };
     var e = host.querySelector('#fbEdit'); if (e) e.onclick = firebaseWizard;
     var o = host.querySelector('#fbOff');
@@ -7036,7 +7056,8 @@
 
   function devicesCardHTML() {
     var h = '<div class="card"><div class="card-h"><h3>الأجهزة المرتبطة</h3><span class="spacer"></span>' +
-      (Sync.config() ? '<button class="btn sm" id="devSync">↻ طابق دلوقتي</button>' : '') + '</div><div class="card-b">';
+      (Sync.config() ? '<button class="btn sm" id="devSync">↻ طابق الجهاز ده</button>' +
+                       '<button class="btn sm pri" id="devSyncAll">🔄 طابق كل الأجهزة مع السحابة</button>' : '') + '</div><div class="card-b">';
     var devs = Sync.devices || {};
     var me = AMB.Audit.Device.get();
     var list = Object.keys(devs).map(function (k) { return devs[k]; }).filter(function (d) {
@@ -7049,9 +7070,14 @@
     }
 
     var mine = Sync.sums();
-    h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الجهاز</th><th>النوع</th><th>آخر ظهور</th><th>التطابق مع الجهاز ده</th></tr></thead><tbody>';
+    var myV = Number(AMB.APP_VER) || 0;
+    h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الجهاز</th><th>النوع</th><th>آخر ظهور</th><th>النسخة</th><th>التطابق مع الجهاز ده</th></tr></thead><tbody>';
     list.forEach(function (d) {
       var online = Date.now() - d.at < 150000;
+      var recent = Date.now() - d.at < 15 * 60000;
+      var dv = Number(d.v) || 0;
+      var verCell = dv && dv >= myV ? '<span class="tag ok">v' + dv + '</span>'
+        : '<span class="tag warn">' + (dv ? 'v' + dv + ' قديمة' : 'قديمة') + '</span>';
       var diffs = [];
       Object.keys(d.sums || {}).forEach(function (col) {
         var a = d.sums[col], b = mine[col];
@@ -7060,15 +7086,21 @@
         else if (a[1] !== b[1]) diffs.push((AMB.Audit.colNames[col] || col) + ': آخر تعديل مختلف');
       });
       var verdict = d._id === me.id ? '<span class="muted">الجهاز ده</span>'
-        : !diffs.length ? '<span class="tag ok">✓ متطابق</span>'
+        : !diffs.length ? '<span class="tag ok">✓ متطابق</span>' + (d.q ? ' <span class="tag warn">' + d.q + ' لسه بيترفع</span>' : '')
+        : !recent ? '<span class="tag">⏸ مقفول</span><div class="small muted" style="margin-top:4px">بيانات آخر مرة اتفتح — هيتطابق لوحده أول ما يتفتح</div>'
         : '<span class="tag warn">⚠ مختلف</span><div class="small muted" style="margin-top:4px">' + diffs.map(esc).join('<br>') + '</div>';
       h += '<tr><td class="nowrap">' + esc(d.name || d._id) + (d._id === me.id ? ' <span class="tag info">ده</span>' : '') + '</td>' +
         '<td class="nowrap">' + (d.pg === 'driver' ? 'صفحة المسعف' : 'لوحة المدير') + '</td>' +
         '<td class="nowrap">' + (online ? '<span class="tag ok dot">متصل</span>' : '<span class="muted">' + esc(AMB.ago(d.at)) + '</span>') + '</td>' +
+        '<td class="nowrap">' + verCell + '</td>' +
         '<td>' + verdict + '</td></tr>';
     });
-    h += '</tbody></table></div><p class="small muted" style="margin:10px 0 0">البصمة بتتحدث كل دقيقة. لو ظهر «مختلف» اضغط «طابق دلوقتي» واستنى ثواني — ' +
-      'صفحة المسعف بتشوف جزء من البيانات بس، فبنقارن الأنواع اللي بتشوفها.</p>';
+    var order = Number(S.settings().resyncAt) || 0;
+    h += '</tbody></table></div><p class="small muted" style="margin:10px 0 0">البصمة بتتحدث كل دقيقة. ' +
+      '«🔄 طابق كل الأجهزة» بيخلي كل جهاز — المفتوح دلوقتي، والمقفول أول ما يتفتح — يرفع أي حاجة عنده لسه ما اترفعتش، ' +
+      'وبعدين ياخد نسخة السحابة بالظبط. الأجهزة بتحدّث نفسها لوحدها لما نسخة جديدة تترفع.' +
+      (order ? ' آخر أمر مطابقة: ' + esc(AMB.ago(order)) + '.' : '') +
+      ' صفحة المسعف بتشوف جزء من البيانات بس، فبنقارن الأنواع اللي بتشوفها.</p>';
     return h + '</div></div>';
   }
 
