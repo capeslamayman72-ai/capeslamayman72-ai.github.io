@@ -3925,16 +3925,16 @@
   }
 
   /* كشف سحوبات المالك لفترة — كل سحب (يدوي أو من التصفية) بتاريخه ومبلغه وملاحظته، والإجمالي */
-  function withdrawSheet() {
+  function withdrawSheet(f0, t0) {
     var t = AMB.today();
     var op = M.cashOpening();
-    var from = t.slice(0, 8) + '01', to = t;
+    var from = f0 || t.slice(0, 8) + '01', to = t0 || t;
     var m = UI.modal({ title: '📤 كشف سحوبات المالك', size: 'wide', body: '',
       buttons: [
         { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
         { text: '⤓ Excel', keepOpen: true, onClick: function () {
             var L = list();
-            var rows = [['كشف سحوبات المالك'], ['من', from, 'إلى', to], [], ['التاريخ', 'البيان', 'الملاحظة', 'المبلغ']];
+            var rows = [['كشف سحوبات المالك'], ['من', from, 'إلى', to], [], ['التاريخ', 'البيان', 'السبب', 'المبلغ']];
             L.forEach(function (c) { rows.push([c.date, c.category || 'سحب المالك', c.note || '', Number(c.amount) || 0]); });
             rows.push([], ['الإجمالي', '', '', total(L)], ['عدد السحوبات', L.length]);
             UI.downloadCSV('سحوبات-المالك_' + from + '_' + to + '.csv', rows);
@@ -3966,7 +3966,7 @@
       if (!L.length) {
         h += '<div class="note">مفيش سحوبات في الفترة دي.</div>';
       } else {
-        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>الملاحظة</th><th>المبلغ</th></tr></thead><tbody>' +
+        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>السبب</th><th>المبلغ</th></tr></thead><tbody>' +
           L.map(function (c, i) {
             return '<tr data-wid="' + c._id + '" style="cursor:pointer"><td class="num">' + (i + 1) + '</td>' +
               '<td class="nowrap">' + esc(AMB.fmtDay(c.date)) + '</td>' +
@@ -6123,7 +6123,9 @@
       '<div class="card"><div class="card-h"><h3>📌 للمقارنة</h3></div><div class="tbl-wrap"><table class="tbl"><tbody>' +
         '<tr><td>صافي الربح بالمحصّل</td><td class="num nowrap" style="color:' + col(D.netPaid) + '">' + esc(mny(D.netPaid)) + '</td></tr>' +
         '<tr><td>صافي الربح لو كله اتحصّل</td><td class="num nowrap" style="color:' + col(D.netAll) + '">' + esc(mny(D.netAll)) + '</td></tr>' +
-        '<tr><td>مسحوبات المالك في الفترة</td><td class="num nowrap">' + esc(mny(D.withdrawn)) + '</td></tr>' +
+        '<tr id="acWdr" class="clickable" style="cursor:pointer" title="اضغط تشوف كل سحب بتاريخه وسببه">' +
+          '<td>مسحوبات المالك في الفترة <span class="small" style="color:var(--accent)">📤 التفاصيل ←</span></td>' +
+          '<td class="num nowrap">' + esc(mny(D.withdrawn)) + '</td></tr>' +
         '<tr><td>رصيد الخزنة يوم ' + esc(AMB.fmtDayShort(to)) + '</td><td class="num nowrap">' + (D.balance == null ? '—' : esc(mny(D.balance))) + '</td></tr>' +
       '</tbody></table></div></div></div>';
 
@@ -6174,6 +6176,9 @@
 
     host.innerHTML = h;
     document.getElementById('viewSub').textContent = AMB.fmtDay(from) + ' ← ' + AMB.fmtDay(to);
+
+    var wr = host.querySelector('#acWdr');
+    if (wr) wr.onclick = function () { withdrawSheet(from, to); };
 
     function set(f, tt) { acctFrom = f; acctTo = tt; render(); }
     host.querySelector('#acF').onchange = function () { if (this.value) set(this.value, to > this.value ? to : this.value); };
