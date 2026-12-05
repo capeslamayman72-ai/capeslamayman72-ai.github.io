@@ -6055,6 +6055,206 @@
     return D;
   }
 
+  /* تفاصيل صافي الربح: كل مباراة بإيرادها ومكافآتها، وكل مصروف بتاريخه — والمجموع
+     بيطلع نفس رقم «للمقارنة» بالظبط. basis: 'paid' بالمحصّل بس، 'all' لو كله اتحصّل */
+  function profitDetail(from, to, basis) {
+    var D = acctData(from, to, basis === 'paid' ? 'paid' : 'all');
+    var isPaid = basis === 'paid';
+    var net = isPaid ? D.netPaid : D.netAll;
+    var mny = function (n) { return money(Math.round(n)); };
+    var dash = '<span class="muted">—</span>';
+    var inc = S.all('cash').filter(function (c) {
+      return c.type === 'income' && c.date && c.date >= from && c.date <= to && Number(c.amount) > 0;
+    }).sort(function (a, b) { return a.date.localeCompare(b.date); });
+    var rows = D.matches.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
+    var counted = function (r) { return isPaid || r.pay === 'محصّل' ? r.got : r.fee; };
+    var revM = rows.reduce(function (a, r) { return a + counted(r); }, 0);
+    var revT = revM + D.otherIn;
+    var crewT = D.crew + D.extra;
+    var title = isPaid ? 'صافي الربح بالمحصّل' : 'صافي الربح لو كله اتحصّل';
+
+    function build() {
+      var h = '<div class="print-head"><h2>' + esc(S.settings().company) + ' — ' + title + '</h2>' +
+        '<p>من ' + esc(AMB.fmtDay(from)) + ' إلى ' + esc(AMB.fmtDay(to)) + '</p></div>';
+      h += '<div class="note" style="margin-bottom:12px">' + (isPaid
+        ? 'الإيراد هنا = <strong>الفلوس اللي اتحصّلت فعلاً</strong> من مباريات الفترة. المباريات اللي لسه ما اتحصّلتش مكتوب قدامها «مش داخلة».'
+        : 'الإيراد هنا = <strong>مبلغ كل مباريات الفترة</strong> كأنها كلها اتحصّلت. اللي لسه ما اتحصّلش معلّم بـ ⏳.') + '</div>';
+      /* الملخص */
+      h += '<div class="stmt" style="margin-bottom:14px">' +
+        '<div class="stmt-sec">➕ الإيراد</div>' +
+        kvLine('المباريات (' + rows.length + ')', revM, '+') +
+        (D.otherIn ? kvLine('إيرادات تانية (' + inc.length + ')', D.otherIn, '+') : '') +
+        '<div class="kv sub"><span class="k">إجمالي الإيراد</span><span class="v" style="color:var(--ok)">' + esc(mny(revT)) + '</span></div>' +
+        '<div class="stmt-sec">➖ المصروفات</div>' +
+        kvLine('مكافآت الطاقم', D.crew, '−') +
+        (D.extra ? kvLine('مصاريف المباريات', D.extra, '−') : '') +
+        (D.fuel ? kvLine('بنزين', D.fuel, '−') : '') +
+        (D.maint ? kvLine('صيانة', D.maint, '−') : '') +
+        (D.otherOut ? kvLine('مصروفات تانية', D.otherOut, '−') : '') +
+        '<div class="kv sub"><span class="k">إجمالي المصروفات</span><span class="v" style="color:var(--bad)">' + esc(mny(D.costs)) + '</span></div>' +
+        '<div class="kv total"><span class="k">✅ ' + title + '</span><span class="v" style="color:' + (net >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + esc(mny(net)) + '</span></div>' +
+        '</div>';
+      /* المباريات */
+      h += '<h4 style="margin:6px 0">⚽ المباريات (' + rows.length + ')</h4><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+        '<th>اليوم</th><th>الملعب</th><th>اللعبة</th><th>المبلغ</th><th>الحالة</th><th>داخل الإيراد</th><th>مكافآت</th><th>مصاريف</th><th>صافيها</th></tr></thead><tbody>' +
+        rows.map(function (r) {
+          var c = counted(r), unpaid = r.pay !== 'محصّل';
+          var nn = c - r.crew - r.extra;
+          return '<tr data-pj="' + r.id + '" style="cursor:pointer"><td class="nowrap">' + esc(AMB.fmtDayShort(r.date)) + '</td>' +
+            '<td>' + esc(r.venue) + '</td><td class="small">' + esc(r.sport || '—') + '</td>' +
+            '<td class="num nowrap">' + esc(mny(r.fee)) + '</td>' +
+            '<td class="small nowrap">' + (unpaid ? '⏳ ' : '✓ ') + esc(r.pay) + '</td>' +
+            '<td class="num nowrap">' + (c ? '<strong>' + esc(mny(c)) + '</strong>' : '<span class="muted small">مش داخلة</span>') + '</td>' +
+            '<td class="num nowrap">' + (r.crew ? '− ' + esc(mny(r.crew)) : dash) + '</td>' +
+            '<td class="num nowrap">' + (r.extra ? '− ' + esc(mny(r.extra)) : dash) + '</td>' +
+            '<td class="num nowrap" style="color:' + (nn >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + esc(mny(nn)) + '</td></tr>';
+        }).join('') +
+        '</tbody><tfoot><tr><td colspan="5"><strong>الإجمالي</strong></td><td class="num nowrap"><strong>' + esc(mny(revM)) + '</strong></td>' +
+        '<td class="num nowrap"><strong>− ' + esc(mny(D.crew)) + '</strong></td><td class="num nowrap"><strong>' + (D.extra ? '− ' + esc(mny(D.extra)) : '—') + '</strong></td>' +
+        '<td class="num nowrap"><strong>' + esc(mny(revM - crewT)) + '</strong></td></tr></tfoot></table></div>';
+      /* الإيرادات التانية */
+      if (inc.length) {
+        h += '<h4 style="margin:14px 0 6px">➕ إيرادات تانية</h4><div class="tbl-wrap"><table class="tbl"><thead><tr><th>اليوم</th><th>البند</th><th>المبلغ</th></tr></thead><tbody>' +
+          inc.map(function (c) {
+            return '<tr><td class="nowrap">' + esc(AMB.fmtDayShort(c.date)) + '</td><td>' + esc((c.category || 'إيراد') + (c.note ? ' — ' + c.note : '')) + '</td>' +
+              '<td class="num nowrap">+ ' + esc(mny(c.amount)) + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+      }
+      /* المصروفات التشغيلية */
+      var opex = D.fuel + D.maint + D.otherOut;
+      h += '<h4 style="margin:14px 0 6px">➖ بنزين وصيانة ومصروفات (' + D.expenses.length + ')</h4>';
+      h += !D.expenses.length ? '<div class="small muted">مفيش مصروفات تانية في الفترة.</div>' :
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>اليوم</th><th>النوع</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>' +
+        D.expenses.map(function (e) {
+          return '<tr><td class="nowrap">' + esc(AMB.fmtDayShort(e.date)) + '</td><td class="nowrap">' + esc(e.kind) + '</td>' +
+            '<td>' + esc(e.what || '') + '</td><td class="num nowrap">− ' + esc(mny(e.amount)) + '</td></tr>';
+        }).join('') +
+        '</tbody><tfoot><tr><td colspan="3"><strong>الإجمالي</strong></td><td class="num nowrap"><strong>− ' + esc(mny(opex)) + '</strong></td></tr></tfoot></table></div>';
+      h += '<div class="kv total" style="margin-top:14px"><span class="k">' + esc(mny(revT)) + ' − ' + esc(mny(D.costs)) + ' =</span>' +
+        '<span class="v" style="color:' + (net >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + esc(mny(net)) + '</span></div>';
+      return h;
+    }
+
+    var m = UI.modal({ title: '🔍 ' + title, size: 'wide', body: build(),
+      buttons: [
+        { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
+        { text: '⤓ Excel', keepOpen: true, onClick: function () {
+            var out = [[title], ['من', from, 'إلى', to], [],
+              ['اليوم', 'الملعب', 'اللعبة', 'المبلغ', 'الحالة', 'داخل الإيراد', 'مكافآت', 'مصاريف', 'صافيها']];
+            rows.forEach(function (r) {
+              var c = counted(r);
+              out.push([r.date, r.venue, r.sport, r.fee, r.pay, c, r.crew, r.extra, c - r.crew - r.extra]);
+            });
+            out.push([], ['إيرادات تانية']);
+            inc.forEach(function (c) { out.push([c.date, (c.category || 'إيراد') + (c.note ? ' — ' + c.note : ''), Number(c.amount) || 0]); });
+            out.push([], ['المصروفات', 'النوع', 'البيان', 'المبلغ']);
+            D.expenses.forEach(function (e) { out.push([e.date, e.kind, e.what || '', e.amount]); });
+            out.push([], ['إجمالي الإيراد', revT], ['إجمالي المصروفات', D.costs], [title, net]);
+            UI.downloadCSV((isPaid ? 'صافي-الربح-بالمحصل_' : 'صافي-الربح-الكلي_') + from + '_' + to + '.csv', out);
+            AMB.toast('تم التصدير', 'ok');
+            return false;
+          } },
+        { spacer: true }, { text: 'إغلاق' }
+      ] });
+    m.body.querySelectorAll('[data-pj]').forEach(function (tr) {
+      tr.onclick = function () { m.close(); setTimeout(function () { editAssignment(tr.dataset.pj); }, 140); };
+    });
+  }
+
+  /* كشف حساب الخزنة: كل حركة دخلت أو خرجت من يوم الرصيد الافتتاحي (أو من أول الفترة)
+     لحد اليوم المطلوب، بالرصيد بعد كل حركة — آخر رقم هو رصيد الخزنة بالظبط */
+  function cashLedger(from, to) {
+    var op = M.cashOpening();
+    var mny = function (n) { return money(Math.round(n)); };
+    var SRC = { match: 'تحصيل مباريات', income: 'إيرادات تانية', crew: 'مكافآت الطاقم', extra: 'مصاريف المباريات',
+                fuel: 'بنزين', maint: 'صيانة', expense: 'مصروفات', withdraw: 'سحب المالك', deposit: 'إيداع', adjust: 'تسوية جرد' };
+    var mode = 'all';   /* all = من بداية الخزنة، period = فترة الحسابات بس */
+
+    function calc() {
+      var start, startLbl, f;
+      if (mode === 'period' && (!op || from > op.date)) {
+        f = from;
+        start = M.cashBalance(AMB.toISODay(new Date(AMB.parseDay(from).getTime() - 86400000))) || 0;
+        startLbl = 'رصيد آخر يوم قبل ' + AMB.fmtDayShort(from);
+      } else {
+        f = op ? op.date : '0000-00-00';
+        start = op ? Number(op.amount) || 0 : 0;
+        startLbl = op ? 'الرصيد الافتتاحي يوم ' + AMB.fmtDayShort(op.date) : 'من غير رصيد افتتاحي — من أول السيستم';
+      }
+      var bal = start, tin = 0, tout = 0, by = {};
+      var moves = M.cashMoves(f, to).map(function (mv) {
+        var signed = mv.dir === 'in' ? mv.amount : -mv.amount;
+        bal += signed;
+        if (mv.dir === 'in') tin += mv.amount; else tout += mv.amount;
+        var k = SRC[mv.src] ? mv.src : 'expense';
+        if (!by[k]) by[k] = { in: 0, out: 0, n: 0 };
+        by[k][mv.dir === 'in' ? 'in' : 'out'] += mv.amount; by[k].n++;
+        return { mv: mv, bal: bal };
+      });
+      return { start: start, startLbl: startLbl, moves: moves, end: bal, tin: tin, tout: tout, by: by };
+    }
+
+    var m = UI.modal({ title: '🏦 كشف حساب الخزنة', size: 'wide', body: '',
+      buttons: [
+        { text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
+        { text: '⤓ Excel', keepOpen: true, onClick: function () {
+            var C = calc();
+            var out = [['كشف حساب الخزنة'], ['حتى', to], [], ['', C.startLbl, '', '', C.start],
+              ['اليوم', 'البيان', 'داخل', 'خارج', 'الرصيد بعدها']];
+            C.moves.forEach(function (x) {
+              out.push([x.mv.date, x.mv.label, x.mv.dir === 'in' ? x.mv.amount : '', x.mv.dir === 'in' ? '' : x.mv.amount, x.bal]);
+            });
+            out.push([], ['الإجمالي', '', C.tin, C.tout, C.end]);
+            UI.downloadCSV('كشف-الخزنة_' + to + '.csv', out);
+            AMB.toast('تم التصدير', 'ok');
+            return false;
+          } },
+        { spacer: true }, { text: 'إغلاق' }
+      ] });
+
+    function draw() {
+      var C = calc();
+      var h = '<div class="print-head"><h2>' + esc(S.settings().company) + ' — كشف حساب الخزنة</h2>' +
+        '<p>حتى ' + esc(AMB.fmtDay(to)) + '</p></div>' +
+        '<div class="filters no-print">' +
+          '<button class="btn sm' + (mode === 'all' ? ' pri' : '') + '" data-lm="all">من بداية الخزنة</button>' +
+          '<button class="btn sm' + (mode === 'period' ? ' pri' : '') + '" data-lm="period">من ' + esc(AMB.fmtDayShort(from)) + ' بس</button>' +
+        '</div>';
+      /* الملخص حسب النوع */
+      h += '<div class="stmt" style="margin-bottom:14px">' + kvLine(C.startLbl, C.start);
+      var order = ['match', 'income', 'deposit', 'crew', 'extra', 'fuel', 'maint', 'expense', 'withdraw', 'adjust'];
+      order.forEach(function (k) {
+        var b = C.by[k]; if (!b) return;
+        if (b.in) h += kvLine(SRC[k] + ' (' + b.n + ')', b.in, '+', 'var(--ok)');
+        if (b.out) h += kvLine(SRC[k] + ' (' + b.n + ')', b.out, '−', 'var(--bad)');
+      });
+      h += '<div class="kv total"><span class="k">🏦 رصيد الخزنة يوم ' + esc(AMB.fmtDayShort(to)) + '</span>' +
+        '<span class="v" style="color:' + (C.end >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + esc(mny(C.end)) + '</span></div></div>';
+      /* كل حركة */
+      h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>اليوم</th><th>البيان</th><th>داخل</th><th>خارج</th><th>الرصيد بعدها</th></tr></thead><tbody>' +
+        '<tr><td colspan="4"><strong>' + esc(C.startLbl) + '</strong></td><td class="num nowrap"><strong>' + esc(mny(C.start)) + '</strong></td></tr>';
+      var lastDay = '';
+      C.moves.forEach(function (x) {
+        var mv = x.mv, newDay = mv.date !== lastDay; lastDay = mv.date;
+        h += '<tr' + (newDay ? ' style="border-top:2px solid var(--line)"' : '') + '>' +
+          '<td class="nowrap">' + (newDay ? esc(AMB.fmtDayShort(mv.date)) : '') + '</td>' +
+          '<td>' + esc(mv.label) + '</td>' +
+          '<td class="num nowrap" style="color:var(--ok)">' + (mv.dir === 'in' ? '+ ' + esc(mny(mv.amount)) : '') + '</td>' +
+          '<td class="num nowrap" style="color:var(--bad)">' + (mv.dir === 'in' ? '' : '− ' + esc(mny(mv.amount))) + '</td>' +
+          '<td class="num nowrap">' + esc(mny(x.bal)) + '</td></tr>';
+      });
+      h += '</tbody><tfoot><tr><td colspan="2"><strong>الإجمالي (' + C.moves.length + ' حركة)</strong></td>' +
+        '<td class="num nowrap" style="color:var(--ok)"><strong>+ ' + esc(mny(C.tin)) + '</strong></td>' +
+        '<td class="num nowrap" style="color:var(--bad)"><strong>− ' + esc(mny(C.tout)) + '</strong></td>' +
+        '<td class="num nowrap"><strong>' + esc(mny(C.end)) + '</strong></td></tr></tfoot></table></div>' +
+        '<div class="hint no-print" style="margin-top:8px">كل بند بيتحسب يوم ما الفلوس دخلت أو خرجت فعلاً: المباراة يوم تحصيلها، ' +
+        'ومكافآت الطاقم يوم المباراة. المباريات اللي لسه ما اتحصّلتش مش هنا.</div>';
+      m.setBody(h);
+      m.body.querySelectorAll('[data-lm]').forEach(function (b) { b.onclick = function () { mode = b.dataset.lm; draw(); }; });
+    }
+    draw();
+  }
+
   function sortedVals(map, key) {
     return Object.keys(map).map(function (k) { return map[k]; })
       .sort(function (a, b) { return (b[key] || 0) - (a[key] || 0); });
@@ -6121,12 +6321,15 @@
       }).join('') +
       '</tbody><tfoot><tr><td><strong>صافي الربح</strong></td><td class="num nowrap" style="color:' + col(D.net) + '"><strong>' + esc(mny(D.net)) + '</strong></td></tr></tfoot></table></div></div>' +
       '<div class="card"><div class="card-h"><h3>📌 للمقارنة</h3></div><div class="tbl-wrap"><table class="tbl"><tbody>' +
-        '<tr><td>صافي الربح بالمحصّل</td><td class="num nowrap" style="color:' + col(D.netPaid) + '">' + esc(mny(D.netPaid)) + '</td></tr>' +
-        '<tr><td>صافي الربح لو كله اتحصّل</td><td class="num nowrap" style="color:' + col(D.netAll) + '">' + esc(mny(D.netAll)) + '</td></tr>' +
+        '<tr id="acNetP" style="cursor:pointer" title="اضغط تشوف الحسبة بالتفصيل"><td>صافي الربح بالمحصّل <span class="small" style="color:var(--accent)">🔍 التفاصيل ←</span></td>' +
+          '<td class="num nowrap" style="color:' + col(D.netPaid) + '">' + esc(mny(D.netPaid)) + '</td></tr>' +
+        '<tr id="acNetA" style="cursor:pointer" title="اضغط تشوف الحسبة بالتفصيل"><td>صافي الربح لو كله اتحصّل <span class="small" style="color:var(--accent)">🔍 التفاصيل ←</span></td>' +
+          '<td class="num nowrap" style="color:' + col(D.netAll) + '">' + esc(mny(D.netAll)) + '</td></tr>' +
         '<tr id="acWdr" class="clickable" style="cursor:pointer" title="اضغط تشوف كل سحب بتاريخه وسببه">' +
           '<td>مسحوبات المالك في الفترة <span class="small" style="color:var(--accent)">📤 التفاصيل ←</span></td>' +
           '<td class="num nowrap">' + esc(mny(D.withdrawn)) + '</td></tr>' +
-        '<tr><td>رصيد الخزنة يوم ' + esc(AMB.fmtDayShort(to)) + '</td><td class="num nowrap">' + (D.balance == null ? '—' : esc(mny(D.balance))) + '</td></tr>' +
+        '<tr id="acBal" style="cursor:pointer" title="اضغط تشوف كل حركة دخلت أو خرجت من الخزنة"><td>رصيد الخزنة يوم ' + esc(AMB.fmtDayShort(to)) +
+          ' <span class="small" style="color:var(--accent)">🏦 التفاصيل ←</span></td><td class="num nowrap">' + (D.balance == null ? '—' : esc(mny(D.balance))) + '</td></tr>' +
       '</tbody></table></div></div></div>';
 
     function table(title, heads, rows, foot) {
@@ -6179,6 +6382,9 @@
 
     var wr = host.querySelector('#acWdr');
     if (wr) wr.onclick = function () { withdrawSheet(from, to); };
+    var np = host.querySelector('#acNetP'); if (np) np.onclick = function () { profitDetail(from, to, 'paid'); };
+    var na = host.querySelector('#acNetA'); if (na) na.onclick = function () { profitDetail(from, to, 'all'); };
+    var bl = host.querySelector('#acBal'); if (bl) bl.onclick = function () { cashLedger(from, to); };
 
     function set(f, tt) { acctFrom = f; acctTo = tt; render(); }
     host.querySelector('#acF').onchange = function () { if (this.value) set(this.value, to > this.value ? to : this.value); };
