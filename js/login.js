@@ -63,14 +63,60 @@
       setTimeout(function () { g.remove(); }, 650);
     }
     showUserChip();
+    Seen.start(a);
     /* لوحة المدير بتحدّث اللي بيختلف حسب الحساب (المالك ولا مدير) */
     try { if (AMB.onLogin) AMB.onLogin(a); } catch (e) { console.warn(e); }
   }
 
+  /* ---------------- سجل الدخول ----------------
+     كل دخول بيتسجل في السحابة (fleet/logins): مين، من أنهي جهاز، وإمتى، وآخر نشاط
+     (بيتحدّث كل دقيقة طول ما الصفحة قدامه)، وإمتى خرج. المجموعة دي مش بتنزل على
+     الأجهزة — المالك بس بيقراها لما يفتح «مين دخل وإمتى». */
+  var LOG_COL = 'logins';
+  var Seen = {
+    rec: null, timer: null,
+    ws: function () { return AMB.Sync && AMB.Sync.useWS && global.AMB_WS ? global.AMB_WS : null; },
+    start: function (a) {
+      var D = AMB.Audit && AMB.Audit.Device;
+      var now = Date.now();
+      this.rec = { _id: AMB.uid('lgn'), _ts: now, uid: a.id, user: a.user, owner: !!a.owner,
+                   dev: D ? D.name() : '', devId: D ? D.get().id : '', at: now, last: now };
+      this.put();
+      var self = this;
+      if (this.timer) clearInterval(this.timer);
+      this.timer = setInterval(function () { self.touch(); }, 60000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) self.touch(); });
+    },
+    /* أول كتابة ممكن تحصل قبل ما الاتصال يجهز — نحاول تاني لحد ما يوصل */
+    put: function (tries) {
+      var self = this, w = this.ws();
+      tries = tries || 0;
+      if (!this.rec) return;
+      if (!w) { if (tries < 40) setTimeout(function () { self.put(tries + 1); }, 3000); return; }
+      w.put(LOG_COL, this.rec).then(function (ok) { self.saved = !!ok; if (!ok && tries < 40) setTimeout(function () { self.put(tries + 1); }, 5000); });
+    },
+    touch: function () {
+      if (!this.rec || document.hidden) return;
+      var w = this.ws();
+      this.rec.last = this.rec._ts = Date.now();
+      if (!w) return;
+      if (!this.saved) { this.put(); return; }
+      w.patch(LOG_COL, this.rec._id, { last: this.rec.last, _ts: this.rec._ts });
+    },
+    end: function () {
+      var w = this.ws();
+      if (!this.rec || !w) return;
+      var now = Date.now();
+      w.patch(LOG_COL, this.rec._id, { last: now, out: now, _ts: now });
+    }
+  };
+
   function logout() {
+    try { Seen.end(); } catch (e) { }
     try { sessionStorage.removeItem(SESSION); localStorage.removeItem(REMEMBER); } catch (e) { }
     global.AMB_USER = null;
-    location.reload();
+    /* مهلة صغيرة عشان وقت الخروج يلحق يترفع */
+    setTimeout(function () { location.reload(); }, 700);
   }
 
   /* الدخول إجباري كل مرة الصفحة تتفتح — مفيش دخول تلقائي ولا «افتكرني».
@@ -268,7 +314,8 @@
               : '<button class="btn sm" data-adlock="' + a.id + '">🔒 قفل</button>') : '') +
           (isOwner && a.id !== me.id ? '<button class="btn sm danger" data-addel="' + a.id + '">حذف</button>' : '') + '</li>';
       }).join('') + '</ul>' +
-      (isOwner ? '<button class="btn pri" id="adAdd" style="margin-top:10px">+ مدير جديد</button>'
+      (isOwner ? '<button class="btn pri" id="adAdd" style="margin-top:10px">+ مدير جديد</button>' +
+                 ' <button class="btn" id="adSeen" style="margin-top:10px">🕵 مين دخل وإمتى</button>'
                : '<div class="small muted" style="margin-top:8px">إضافة وحذف المديرين للمالك بس.</div>') +
       '<div class="note warn" style="margin-top:12px">الدخول ده بيمنع أي حد يفتح لوحة المدير من غير حساب. ' +
       'الحماية الكاملة للبيانات نفسها محتاجة خطوة تانية في Firebase.</div>' +
@@ -277,6 +324,8 @@
 
     var add = container.querySelector('#adAdd');
     if (add) add.onclick = function () { editAdmin(null, function () { adminsCard(container); }); };
+    var seen = container.querySelector('#adSeen');
+    if (seen) seen.onclick = function () { if (me && me.owner) loginsSheet(); };
     container.querySelectorAll('[data-adpin]').forEach(function (b) {
       b.onclick = function () { editAdmin(byId(b.dataset.adpin), function () { adminsCard(container); }); };
     });
@@ -303,6 +352,78 @@
         });
       };
     });
+  }
+
+  /* «مين دخل وإمتى» — للمالك بس. بيقرا سجل الدخول من السحابة وقت ما يتفتح */
+  function loginsSheet() {
+    if (!me || !me.owner) return;
+    var days = 30, who = '';
+    var all = null;
+    var m = UI.modal({ title: '🕵 مين دخل وإمتى', size: 'wide', body: '<div class="small muted">بيحمّل من السحابة...</div>',
+      buttons: [{ text: '🖨 طباعة', cls: 'acc', keepOpen: true, onClick: function () { window.print(); return false; } },
+                { spacer: true }, { text: 'إغلاق' }] });
+    var w = Seen.ws();
+    if (!w) { m.setBody('<div class="note warn">مش متصل بالسحابة دلوقتي — جرّب تاني بعد شوية.</div>'); return; }
+    w.fetchAll(LOG_COL).then(function (data) {
+      if (data === null) { m.setBody('<div class="note bad">ماقدرتش أقرا السجل — جرّب تاني.</div>'); return; }
+      all = Object.keys(data || {}).map(function (k) { return data[k]; }).filter(function (r) { return r && r.at; })
+        .sort(function (a, b) { return b.at - a.at; });
+      draw();
+    });
+    function fmt(ts) {
+      if (!ts) return '—';
+      return AMB.fmtStamp(ts);
+    }
+    function dur(a, b) {
+      var mins = Math.max(0, Math.round((b - a) / 60000));
+      return mins < 60 ? mins + ' د' : Math.floor(mins / 60) + ' س ' + (mins % 60) + ' د';
+    }
+    function draw() {
+      var now = Date.now(), since = now - days * 86400000;
+      var users = {};
+      all.forEach(function (r) {
+        var u = users[r.user] || (users[r.user] = { user: r.user, owner: r.owner, n: 0, lastIn: 0, last: 0, dev: '' });
+        if (r.at >= since) u.n++;
+        if (r.at > u.lastIn) { u.lastIn = r.at; u.dev = r.dev; }
+        if ((r.last || r.at) > u.last) u.last = r.last || r.at;
+      });
+      var ul = Object.keys(users).map(function (k) { return users[k]; }).sort(function (a, b) { return b.last - a.last; });
+      var rows = all.filter(function (r) { return r.at >= since && (!who || r.user === who); });
+      var h = '<div class="print-head"><h2>سجل الدخول</h2><p>آخر ' + days + ' يوم</p></div>';
+      h += '<h4 style="margin:0 0 6px">👤 كل حساب</h4><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+        '<th>الحساب</th><th>الحالة</th><th>آخر دخول</th><th>آخر نشاط</th><th>الجهاز</th><th>مرات الدخول (' + days + ' يوم)</th></tr></thead><tbody>' +
+        (ul.length ? ul.map(function (u) {
+          var on = now - u.last < 3 * 60000;
+          return '<tr data-who="' + esc(u.user) + '" style="cursor:pointer"><td><strong>' + esc(u.user) + '</strong>' + (u.owner ? ' <span class="tag info">المالك</span>' : '') + '</td>' +
+            '<td>' + (on ? '<span class="tag ok dot">فاتح دلوقتي</span>' : '<span class="muted small">' + esc(AMB.ago(u.last)) + '</span>') + '</td>' +
+            '<td class="nowrap">' + esc(fmt(u.lastIn)) + '</td><td class="nowrap">' + esc(fmt(u.last)) + '</td>' +
+            '<td class="small">' + esc(u.dev || '—') + '</td><td class="num">' + u.n + '</td></tr>';
+        }).join('') : '<tr><td colspan="6" class="muted">لسه مفيش دخول متسجل — السجل بيبدأ من النسخة دي.</td></tr>') +
+        '</tbody></table></div>';
+      h += '<div class="filters no-print" style="margin-top:14px">' +
+        '<label>الحساب</label><select id="lgW"><option value="">الكل</option>' +
+        ul.map(function (u) { return '<option' + (u.user === who ? ' selected' : '') + '>' + esc(u.user) + '</option>'; }).join('') + '</select>' +
+        '<label>المدة</label><select id="lgD">' + [1, 7, 30, 90].map(function (d) {
+          return '<option value="' + d + '"' + (d === days ? ' selected' : '') + '>' + (d === 1 ? 'النهارده وامبارح' : 'آخر ' + d + ' يوم') + '</option>';
+        }).join('') + '</select></div>';
+      h += '<h4 style="margin:6px 0">🕒 كل مرة دخول (' + rows.length + ')</h4><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+        '<th>الحساب</th><th>دخل</th><th>آخر نشاط</th><th>خرج</th><th>المدة</th><th>الجهاز</th></tr></thead><tbody>' +
+        (rows.length ? rows.map(function (r) {
+          var end = r.out || r.last || r.at;
+          var on = !r.out && now - (r.last || r.at) < 3 * 60000;
+          return '<tr><td>' + esc(r.user) + '</td><td class="nowrap">' + esc(fmt(r.at)) + '</td>' +
+            '<td class="nowrap">' + (on ? '<span class="tag ok dot">دلوقتي</span>' : esc(fmt(r.last))) + '</td>' +
+            '<td class="nowrap">' + (r.out ? esc(fmt(r.out)) : '<span class="muted small">' + (on ? '—' : 'قفل الصفحة') + '</span>') + '</td>' +
+            '<td class="nowrap">' + esc(dur(r.at, end)) + '</td><td class="small">' + esc(r.dev || '—') + '</td></tr>';
+        }).join('') : '<tr><td colspan="6" class="muted">مفيش دخول في المدة دي.</td></tr>') +
+        '</tbody></table></div>' +
+        '<div class="hint no-print" style="margin-top:8px">«آخر نشاط» بيتحدّث كل دقيقة طول ما الصفحة مفتوحة قدامه. ' +
+        '«قفل الصفحة» يعني قفلها من غير ما يدوس خروج.</div>';
+      m.setBody(h);
+      m.body.querySelector('#lgW').onchange = function () { who = this.value; draw(); };
+      m.body.querySelector('#lgD').onchange = function () { days = Number(this.value) || 30; draw(); };
+      m.body.querySelectorAll('[data-who]').forEach(function (tr) { tr.onclick = function () { who = tr.dataset.who; draw(); }; });
+    }
   }
 
   /* قفل مدير بأمر المالك — محفوظ في الإعدادات (mgrLocks) فبيوصل لكل أجهزته.
