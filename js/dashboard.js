@@ -746,6 +746,13 @@
   /* اليوم المعتمد بيتقفل: ممنوع حد غير المالك يضيف أو يعدّل أو يمسح فلوسه
      (مباريات، تحصيل، مصروفات، بنزين، صيانة). البند المتأخر يتسجل بتاريخ النهارده. */
   AMB.onLogin = function () { try { updateBadges(); } catch (e) { } };
+  /* الأوامر الصوتية (voice.js) بتستخدم نفس نموذج المهمة ونفس التحصيل — مفيش طريق تاني للحفظ */
+  AMB.Dash = {
+    editAssignment: editAssignment, collectNow: collectNow, collectPayment: collectPayment,
+    dueAmount: dueAmount, paidAmount: paidAmount, payStatusOf: payStatusOf, billable: billable,
+    sportDef: sportDef, SPORTS: SPORTS, PAY: PAY, PAY_METHODS: PAY_METHODS, Owner: Owner,
+    money: money, go: go, isOwnerUser: isOwnerUser
+  };
 
   S.lock = {
     locked: function (iso) { return !!dayApproval(iso); },
@@ -1956,6 +1963,12 @@
         var pv = S.byId('venues', preset.venueId);
         if (pv && pv.defaultFee) rec.fee = pv.defaultFee;
       }
+      /* أمر صوتي: كل اللي اتفهم من الكلام بيتحط في النموذج، والنص الأصلي بيتحفظ مع المهمة */
+      ['date', 'sport', 'vehicleId', 'fee', 'notes'].forEach(function (k) {
+        if (preset[k] != null && preset[k] !== '') rec[k] = preset[k];
+      });
+      if (preset.crew && preset.crew.length) rec.crew = preset.crew.slice();
+      if (preset.voice) rec.voice = preset.voice;
     }
 
     var venues = S.all('venues').sort(byOrder);   // بالأولوية اللي رتّبتها
@@ -1972,6 +1985,7 @@
 
     /* النموذج مقسوم لأقسام ملونة بالترتيب اللي الشغل بيمشي بيه */
     var body =
+      (rec.voice ? '<div class="note info voice-note">🎤 <strong>الأمر الصوتي:</strong> «' + esc(rec.voice) + '»</div>' : '') +
       (legacy ? '<div class="note warn" style="margin-bottom:12px">🕘 <strong>مباراة قديمة — استثناء.</strong> ' +
         'اختار تاريخها الحقيقي. مش بتقفل ولا بتفتح اعتماد اليوم بتاعها، ومكافآت الطاقم ومصاريفها <strong>مش بتتخصم من الخزنة</strong> ' +
         '(معتبرة اتصرفت قبل كده). فلوسها هتظهر في «لم تُحصّل»، ولما تتحصّل بتدخل الخزنة يوم التحصيل.</div>' : '') +
@@ -2152,6 +2166,8 @@
       });
     });
     drawAcct();
+    /* الأمر الصوتي بيدوس «إضافة» لوحده: لو في ناقص بيتعلّم بالأحمر، ولو كامل بتطلع نافذة تأكيد المبلغ */
+    if (!id && preset && preset.autoSave) setTimeout(function () { save(m); }, 300);
 
     var payBtn = m.body.querySelector('#_pay');
     if (payBtn) payBtn.onclick = function () {
@@ -2257,6 +2273,7 @@
       if (!S.put('assignments', rec)) return;
       api.close();
       AMB.toast(id ? 'تم حفظ التعديل' : 'تمت إضافة المهمة', 'ok');
+      if (!id && preset && preset.onSaved) { try { preset.onSaved(rec); } catch (e) { } }
     }
 
     /* المهمة الجديدة ما بتتضافش غير بعد ما مبلغ المباراة يتأكد صراحةً */

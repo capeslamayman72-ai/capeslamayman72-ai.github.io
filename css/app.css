@@ -1040,3 +1040,31 @@ body.gated .app { visibility: hidden; }
 .sport-c .sport-l { display: block; font-size: .72em; color: var(--ink2); }
 .sport-ic { font-size: 1.25em; }
 .dd-sp { font-size: 1.05em; letter-spacing: 1px; margin-top: 2px; }
+
+/* ---------- الأوامر الصوتية ---------- */
+.voice-fab {
+  position: fixed; left: 18px; bottom: 18px; z-index: 150;
+  width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer;
+  background: linear-gradient(135deg, #1d75d8, #7b61ff); color: #fff; font-size: 1.6rem;
+  box-shadow: 0 6px 20px rgba(29,117,216,.45); transition: transform .15s;
+}
+.voice-fab:hover { transform: scale(1.07); }
+body.gated .voice-fab { display: none; }
+.vc-box { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vc-box textarea { width: 100%; font-size: 1rem; line-height: 1.6; }
+.vc-mic {
+  width: 84px; height: 84px; border-radius: 50%; border: 0; cursor: pointer; font-size: 2.2rem;
+  background: var(--panel2); box-shadow: inset 0 0 0 3px var(--line);
+}
+.vc-mic.on { background: #c1121f; color: #fff; box-shadow: 0 0 0 0 rgba(193,18,31,.6); animation: vcPulse 1.2s infinite; }
+@keyframes vcPulse { 0% { box-shadow: 0 0 0 0 rgba(193,18,31,.55); } 100% { box-shadow: 0 0 0 22px rgba(193,18,31,0); } }
+.vc-see { width: 100%; background: var(--info-bg); border-radius: 8px; padding: 8px 10px; line-height: 1.7; }
+.vc-see:empty { display: none; }
+.vc-help { margin-top: 10px; }
+.vc-help li { margin: 4px 0; }
+.vc-pick { display: flex; flex-direction: column; gap: 6px; }
+.vc-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.vc-row .vc-ic { font-size: 1.6em; }
+.vc-row .grow { flex: 1; }
+.voice-note { margin-bottom: 12px; }
+@media print { .voice-fab { display: none; } }
