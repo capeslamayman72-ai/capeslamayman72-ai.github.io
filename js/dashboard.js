@@ -6008,7 +6008,7 @@
       D.crew += c.crew; D.extra += c.extra;
       var sd = sportDef(a.sport);
       var row = {
-        date: a.date, time: a.time || '', venue: M.venueName(a.venueId), sport: sd ? sd.label : '',
+        date: a.date, time: a.time || '', venue: M.venueName(a.venueId), sport: sd ? sd.label : '', sportIc: sd ? sd.icon : '',
         vehicle: a.vehicleId ? M.vehicleName(a.vehicleId) : '',
         crewNames: (a.crew || []).map(function (s) { return M.staffName(s); }).join('، '),
         fee: fee, got: got, pay: a.payStatus || 'لم يُحصّل', rev: rev, crew: c.crew, extra: c.extra,
@@ -6487,7 +6487,8 @@
       h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>اليوم</th>' +
         COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>';
       list.forEach(function (d) {
-        h += '<tr data-dd="' + d.day + '" style="cursor:pointer"><td class="nowrap">' + esc(AMB.fmtDay(d.day)) + '</td>' +
+        h += '<tr data-dd="' + d.day + '" style="cursor:pointer"><td class="nowrap">' + esc(AMB.fmtDay(d.day)) +
+          (d.matches.length ? '<div class="dd-sp" title="ألعاب اليوم">' + d.matches.map(function (r) { return r.sportIc || '▫'; }).join(' ') + '</div>' : '') + '</td>' +
           COLS.map(function (c) { return cell(c[0], d[c[0]]); }).join('') + '</tr>' +
           '<tr class="dd-x" data-ddx="' + d.day + '" style="display:none"><td colspan="' + (COLS.length + 1) + '" style="background:var(--panel2)">' +
           dayDetail(d) + '</td></tr>';
@@ -6502,7 +6503,7 @@
       if (d.matches.length) {
         x += '<div class="small" style="font-weight:700;margin:2px 0 4px">⚽ المباريات</div><ul class="small" style="margin:0 0 6px;padding-inline-start:18px">' +
           d.matches.map(function (r) {
-            return '<li>' + esc((r.time ? AMB.fmtTime(r.time) + ' — ' : '') + r.venue + (r.sport ? ' (' + r.sport + ')' : '')) +
+            return '<li>' + (r.sportIc ? '<span class="sport-ic">' + r.sportIc + '</span> ' : '') + esc((r.time ? AMB.fmtTime(r.time) + ' — ' : '') + r.venue + (r.sport ? ' (' + r.sport + ')' : '')) +
               ': ' + esc(mny(r.rev)) + (r.pay !== 'محصّل' ? ' <span class="muted">⏳ ' + esc(r.pay) + (isPaid ? ' — مش داخلة' : '') + '</span>' : '') +
               ' · مكافآت ' + esc(mny(r.crew)) + (r.extra ? ' · مصاريف ' + esc(mny(r.extra)) : '') +
               (r.crewNames ? ' <span class="muted">(' + esc(r.crewNames) + ')</span>' : '') + '</li>';

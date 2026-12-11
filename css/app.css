@@ -1039,3 +1039,4 @@ body.gated .app { visibility: hidden; }
 .sport-c .sport-ic { display: block; font-size: 1.6em; }
 .sport-c .sport-l { display: block; font-size: .72em; color: var(--ink2); }
 .sport-ic { font-size: 1.25em; }
+.dd-sp { font-size: 1.05em; letter-spacing: 1px; margin-top: 2px; }
