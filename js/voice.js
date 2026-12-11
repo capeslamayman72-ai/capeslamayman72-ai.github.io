@@ -611,34 +611,66 @@
 
     var mic = m.body.querySelector('#vcMic'), state = m.body.querySelector('#vcState');
     var android = /android/i.test(navigator.userAgent);
-    function stop() { cancelAuto(); if (rec && listening) { try { rec.stop(); } catch (e) { } } listening = false; if (mic) mic.classList.remove('on'); }
-    if (mic) mic.onclick = function () {
-      if (listening) { stop(); return; }
-      rec = new SR();
-      rec.lang = 'ar-EG'; rec.interimResults = true; rec.continuous = !android;   /* أندرويد بيكرر الكلام في الوضع المستمر */ rec.maxAlternatives = 1;
-      finalTxt = txt.value.trim() ? txt.value.trim() + ' ' : '';
-      rec.onresult = function (e) {
-        var interim = '';
-        for (var i = e.resultIndex; i < e.results.length; i++) {
-          if (e.results[i].isFinal) finalTxt += e.results[i][0].transcript + ' ';
-          else interim += e.results[i][0].transcript;
+    /* بيفضل يسمع لحد ما إنت تخلص: المتصفح بيقفل التسجيل بعد أي وقفة صغيرة، فبنرجّع نفتحه
+       لوحدنا ونكمّل على نفس الكلام. بيقف بس لما تدوس المايك، أو تسكت 5 ثواني كاملين. */
+    var SILENCE = 5000;
+    var want = false, lastHeard = 0, silenceT = null;
+    function setOn(on) { if (mic) mic.classList.toggle('on', on); }
+    function stopListening(thenAuto) {
+      want = false;
+      if (silenceT) { clearInterval(silenceT); silenceT = null; }
+      if (rec) { try { rec.stop(); } catch (e) { } }
+      listening = false; setOn(false);
+      if (thenAuto && !closed) {
+        if (txt.value.trim()) startAuto(); else state.textContent = 'دوس على المايك واتكلم';
+      }
+    }
+    function stop() { cancelAuto(); stopListening(false); }
+    function session() {
+      var r = new SR();
+      rec = r;
+      r.lang = 'ar-EG'; r.interimResults = true; r.maxAlternatives = 1;
+      r.continuous = !android;   /* أندرويد بيكرر الكلام في الوضع المستمر — بنفتح جلسة جديدة بعد كل جملة */
+      var base = txt.value.trim() ? txt.value.trim() + ' ' : '';
+      r.onresult = function (e) {
+        var fin = '', inter = '';
+        for (var i = 0; i < e.results.length; i++) {
+          if (e.results[i].isFinal) fin += e.results[i][0].transcript + ' ';
+          else inter += e.results[i][0].transcript + ' ';
         }
-        txt.value = (finalTxt + interim).trim();
+        txt.value = (base + fin + inter).replace(/\s+/g, ' ').trim();
+        lastHeard = Date.now();
         preview();
       };
-      rec.onerror = function (e) {
-        hadErr = e.error !== 'no-speech' || !txt.value.trim();
-        state.textContent = e.error === 'not-allowed' ? '⛔ لازم تسمح للمتصفح يستخدم المايك' :
-          e.error === 'no-speech' ? 'ماسمعتش حاجة — جرّب تاني' : 'حصلت مشكلة في الصوت (' + e.error + ')';
+      r.onerror = function (e) {
+        if (e.error === 'no-speech' || e.error === 'aborted') return;   /* عادي — هنكمّل نسمع */
+        want = false;
+        state.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? '⛔ لازم تسمح للمتصفح يستخدم المايك' :
+          e.error === 'network' ? '⚠ التعرّف على الكلام محتاج إنترنت' : 'حصلت مشكلة في الصوت (' + e.error + ')';
       };
-      var hadErr = false;
-      rec.onend = function () {
-        listening = false; mic.classList.remove('on');
-        if (closed || hadErr) return;
-        if (txt.value.trim()) startAuto(); else state.textContent = 'دوس على المايك واتكلم';
+      r.onend = function () {
+        if (rec !== r) return;
+        listening = false;
+        if (want && !closed) {
+          try { session(); } catch (x) { stopListening(true); }
+          return;
+        }
+        setOn(false);
       };
-      try { rec.start(); listening = true; mic.classList.add('on'); state.textContent = '🔴 بسمعك... دوس تاني لما تخلص'; }
-      catch (e) { state.textContent = 'المايك مش شغال: ' + e.message; }
+      r.start(); listening = true;
+    }
+    if (mic) mic.onclick = function () {
+      if (want) { stopListening(true); return; }
+      cancelAuto();
+      want = true; lastHeard = Date.now(); setOn(true);
+      state.textContent = '🔴 بسمعك... خد راحتك، ولما تخلص دوس على المايك';
+      try { session(); } catch (e) { want = false; setOn(false); state.textContent = 'المايك مش شغال: ' + e.message; return; }
+      silenceT = setInterval(function () {
+        if (!want) return;
+        var quiet = Date.now() - lastHeard;
+        if (txt.value.trim() && quiet > SILENCE) stopListening(true);
+        else if (!txt.value.trim() && quiet > 15000) { stopListening(false); state.textContent = 'ماسمعتش حاجة — دوس على المايك واتكلم'; }
+      }, 400);
     };
     if (mic && !prefill) mic.click();   /* لسه جوه دوسة الزرار — المتصفح بيسمح بالمايك */
     return m;

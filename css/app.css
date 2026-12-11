@@ -1043,7 +1043,7 @@ body.gated .app { visibility: hidden; }
 
 /* ---------- الأوامر الصوتية ---------- */
 .voice-fab {
-  position: fixed; left: 18px; bottom: 18px; z-index: 150;
+  position: fixed; left: 18px; bottom: 96px; z-index: 150;
   width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer;
   background: linear-gradient(135deg, #1d75d8, #7b61ff); color: #fff; font-size: 1.6rem;
   box-shadow: 0 6px 20px rgba(29,117,216,.45); transition: transform .15s;
