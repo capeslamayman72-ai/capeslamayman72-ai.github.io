@@ -29,6 +29,12 @@
   function sportDef(key) { for (var i = 0; i < SPORTS.length; i++) if (SPORTS[i].key === key) return SPORTS[i]; return null; }
   function sportIcon(key) { var d = sportDef(key); return d ? d.icon : ''; }
   function sportLabel(key) { var d = sportDef(key); return d ? d.label : ''; }
+  /* خانة اللعبة في جداول التحصيل: الشعار كبير واسمها تحته عشان المباريات ماتتلخبطش */
+  function sportCell(j) {
+    var d = sportDef(j.sport);
+    return d ? '<td class="sport-c" title="' + esc(d.label) + '"><span class="sport-ic">' + d.icon + '</span><span class="sport-l">' + esc(d.label) + '</span></td>'
+             : '<td class="sport-c muted">—</td>';
+  }
 
   /* نطاق المهمة: تبعي (داخلي — الافتراضي) أو برة (خدمة لجهة خارجية).
      أي مهمة قديمة من غير الحقل ده بتتعامل كأنها «تبعي» — نفس الافتراضي. */
@@ -1639,7 +1645,7 @@
 
     var body =
       '<div class="row" style="margin-bottom:6px">' +
-        '<div><div class="small muted">المباراة</div><strong>' + esc(M.venueName(j.venueId)) + '</strong></div>' +
+        '<div><div class="small muted">المباراة</div><strong>' + (sportIcon(j.sport) ? '<span class="sport-ic">' + sportIcon(j.sport) + '</span> ' + esc(sportLabel(j.sport)) + ' — ' : '') + esc(M.venueName(j.venueId)) + '</strong></div>' +
         '<div><div class="small muted">الموعد</div><strong>' + esc(AMB.fmtDayShort(j.date)) + ' — ' + esc(AMB.fmtTime(j.time)) + '</strong></div>' +
         '<div><div class="small muted">المبلغ المتفق عليه</div><strong>' + esc(fmoney(j.fee)) + '</strong></div>' +
       '</div>' +
@@ -2915,12 +2921,13 @@
         payFilter === 'due' ? 'كل المباريات اللي فاتت اتحصّلت' : 'غيّر الفلتر أو الفترة') + '</div>';
     } else {
       h += '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
-        '<th>اليوم</th><th>الوقت</th><th>النادي</th><th>المبلغ</th><th>حالة التحصيل</th><th>الطريقة</th><th>تاريخ الاستلام</th><th>الباقي</th><th class="no-print"></th>' +
+        '<th>اللعبة</th><th>اليوم</th><th>الوقت</th><th>النادي</th><th>المبلغ</th><th>حالة التحصيل</th><th>الطريقة</th><th>تاريخ الاستلام</th><th>الباقي</th><th class="no-print"></th>' +
         '</tr></thead><tbody>';
       rows.forEach(function (j) {
         var rem = dueAmount(j);
         var overdue = payStatusOf(j) === PAY.LATER && j.payDue && j.payDue < todayIso;
         h += '<tr' + (overdue ? ' style="background:var(--bad-bg)"' : '') + '>' +
+          sportCell(j) +
           '<td class="nowrap">' + esc(AMB.fmtDayShort(j.date)) + '</td>' +
           '<td class="num nowrap">' + esc(AMB.fmtTime(j.time)) + '</td>' +
           '<td>' + esc(M.venueName(j.venueId)) + '</td>' +
@@ -2979,7 +2986,7 @@
     host.querySelectorAll('[data-quick]').forEach(function (b) {
       b.onclick = function () {
         var j = S.byId('assignments', b.dataset.quick);
-        UI.confirm('تسجيل تحصيل ' + fmoney(j.fee) + ' من ' + M.venueName(j.venueId) + '؟', {
+        UI.confirm('تسجيل تحصيل ' + fmoney(j.fee) + ' من ' + M.venueName(j.venueId) + (sportDef(j.sport) ? ' — ' + sportIcon(j.sport) + ' ' + sportLabel(j.sport) : '') + '؟', {
           title: 'تحصيل سريع', yes: 'نعم، اتحصّلت',
           detail: 'هتتسجّل «محصّل» كاش بتاريخ النهاردة. لو الطريقة مختلفة استخدم «₤ تعديل».'
         }).then(function (ok) {
@@ -3471,7 +3478,7 @@
     var total = jobs.reduce(function (a, j) { return a + dueAmount(j); }, 0);
     UI.confirm('تحصيل ' + money(total) + ' — ' + method + '؟', {
       detail: jobs.length + ' مباراة: ' + jobs.map(function (j) {
-        return M.venueName(j.venueId) + ' ' + AMB.fmtDayShort(j.date) + ' (' + money(dueAmount(j)) + ')';
+        return (sportIcon(j.sport) ? sportIcon(j.sport) + ' ' : '') + M.venueName(j.venueId) + ' ' + AMB.fmtDayShort(j.date) + ' (' + money(dueAmount(j)) + ')';
       }).join('، ')
     }).then(function (ok) {
       if (!ok) return;
@@ -3537,11 +3544,12 @@
             return '<button class="btn sm no-print" data-all="' + esc(k) + '" data-m="' + esc(q.m) + '">' + q.ic + ' ' + esc(q.m) + '</button>';
           }).join('') : '') +
         '</div><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
-        '<th>اليوم</th><th>الوقت</th><th>المبلغ</th><th>الحالة</th><th>متأخرة</th><th class="no-print">تحصيل فوري</th></tr></thead><tbody>';
+        '<th>اللعبة</th><th>اليوم</th><th>الوقت</th><th>المبلغ</th><th>الحالة</th><th>متأخرة</th><th class="no-print">تحصيل فوري</th></tr></thead><tbody>';
       g.forEach(function (j) {
         var days = Math.round((AMB.parseDay(t) - AMB.parseDay(j.date)) / 86400000);
         var partial = payStatusOf(j) === PAY.IN;
         h += '<tr>' +
+          sportCell(j) +
           '<td class="nowrap">' + esc(AMB.fmtDayShort(j.date)) + '</td>' +
           '<td class="num nowrap">' + esc(AMB.fmtTime(j.time)) + '</td>' +
           '<td class="num nowrap"><strong>' + esc(fmoney(dueAmount(j))) + '</strong>' +
